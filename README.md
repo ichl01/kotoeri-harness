@@ -132,6 +132,11 @@ kotoeri-harness daemon --port 48123 --interval 300 --wiki --prewarm
 kotoeri-harness service install --binary /opt/homebrew/bin/kotoeri-harness --wiki --prewarm
 ```
 
+`--retype` を付けると打ち直し観測（ローマ字キー列からの読み推定）が有効になります。利用するには `System Settings → Privacy & Security` で `kotoeri-harness`（手動実行時はターミナルアプリ）を許可してください（未許可でもデーモン自体は落ちず、クリップボード監視や HTTP 受信・定期同期は継続動作します）。
+
+- **macOS 26 以前**: **アクセシビリティ（Accessibility）**
+- **macOS 27 以降**: **Device Control and Data Access**（アイコンは従来のアクセシビリティアイコンのまま）
+
 ### 6. 状態確認・アンインストール
 
 ```bash
@@ -152,7 +157,7 @@ kotoeri-harness uninstall
 | `kotoeri-harness ingest <file\|-> [--provider auto\|rule\|gemini\|ollama\|openai\|anthropic\|apple] [--auto-approve\|--auto-trial] [--wiki]` | テキストから語彙候補を抽出し、DB に登録します。`apple` は macOS 26+ `FoundationModels` 向けの実験的オプトインです。 |
 | `kotoeri-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]` | `trial`・`approved`・`synced` エントリを `.dictionarydata` へ反映します。`--prewarm` は新規承認分を、`--prewarm-all` は既存 `synced` 分も含めて `libmecabra` で事前学習します。 |
 | `kotoeri-harness reconcile [--ttl-days 14] [--sync]` | `DynamicPhraseLexicon_ja_JP.db` を読み取り専用スキャンし、`trial` エントリを自動承認または自動否認します。 |
-| `kotoeri-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--retype] [--prewarm] [--wiki] [--once]` | クリップボード監視・打ち直し観測（`--retype`、要 Accessibility 権限）・`127.0.0.1` HTTP サーバーを起動し、バッチ抽出・`reconcile`・同期を定期実行します。`--once` はバッチ 1 回のみ実行して終了します。 |
+| `kotoeri-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--retype] [--prewarm] [--wiki] [--once]` | クリップボード監視・打ち直し観測（`--retype`、要 Accessibility / macOS 27+ は Device Control and Data Access 権限）・`127.0.0.1` HTTP サーバーを起動し、バッチ抽出・`reconcile`・同期を定期実行します。`--once` はバッチ 1 回のみ実行して終了します。 |
 | `kotoeri-harness inspect-learning [--dir <path>] [--recent <N>] [--json]` | macOS の 5 つの学習辞書 DB を読み取り専用で診断し、件数・同読み衝突・直近学習エントリを表示します。 |
 | `kotoeri-harness service <install\|uninstall\|status> [options]` | macOS の `launchd` LaunchAgent（`dev.kotoeri-harness.daemon`）の登録・解除・状態確認を行います（`--print-only` で plist 内容のみ出力）。 |
 | `kotoeri-harness status` | DB パス、プロバイダ設定、ステータス別件数、最終同期履歴を表示します。 |
