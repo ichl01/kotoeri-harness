@@ -304,6 +304,7 @@ public final class CLIApp {
         var dryRun = false
         var restartIME = true
         var prewarm = false
+        var prewarmAll = false
         for arg in args {
             switch arg {
             case "--dry-run":
@@ -312,13 +313,20 @@ public final class CLIApp {
                 restartIME = false
             case "--prewarm":
                 prewarm = true
+            case "--prewarm-all":
+                prewarmAll = true
             default:
                 return CLIOutput(exitCode: 1, stderr: "Unknown option: \(arg)\n")
             }
         }
 
         let orchestrator = SyncOrchestrator(database: database, backend: backend, prewarmer: prewarmer)
-        let result = try orchestrator.syncSpecialty(dryRun: dryRun, restartIME: restartIME, prewarm: prewarm)
+        let result = try orchestrator.syncSpecialty(
+            dryRun: dryRun,
+            restartIME: restartIME,
+            prewarm: prewarm,
+            prewarmAll: prewarmAll
+        )
 
         var lines = [result.message]
         if let prewarmResult = result.prewarmResult {
@@ -378,7 +386,7 @@ public final class CLIApp {
           ime-harness approve <id|--all>
           ime-harness remove <id> [--sync]
           ime-harness ingest <file|-> [--provider ollama|openai|anthropic] [--auto-approve]
-          ime-harness sync [--dry-run] [--no-restart] [--prewarm]
+          ime-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]
           ime-harness status
           ime-harness doctor
           ime-harness uninstall

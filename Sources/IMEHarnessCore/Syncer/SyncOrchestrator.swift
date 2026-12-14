@@ -18,11 +18,14 @@ public final class SyncOrchestrator {
     public func syncSpecialty(
         dryRun: Bool = false,
         restartIME: Bool = true,
-        prewarm: Bool = false
+        prewarm: Bool = false,
+        prewarmAll: Bool = false
     ) throws -> SyncResult {
         let entries = try database.listSyncableEntries(route: .specialty)
         let newlyApproved = entries.filter { $0.status == .approved }
-        let shouldPrewarm = !dryRun && prewarm && !newlyApproved.isEmpty
+        let prewarmRequested = !dryRun && (prewarm || prewarmAll)
+        let prewarmTargets = prewarmAll ? entries : newlyApproved
+        let shouldPrewarm = prewarmRequested && !prewarmTargets.isEmpty
 
         do {
             // Defer IME restart until after prewarm when prewarming is active.
@@ -40,12 +43,12 @@ public final class SyncOrchestrator {
                 try? backend.restartIME()
                 do {
                     prewarmResult = try prewarmer.prewarm(
-                        entries: newlyApproved,
+                        entries: prewarmTargets,
                         dictionaryPath: syncResult.outputPath
                     )
                 } catch {
                     prewarmResult = PrewarmResult(
-                        attemptedCount: newlyApproved.count,
+                        attemptedCount: prewarmTargets.count,
                         warmedCount: 0,
                         skipped: true,
                         message: "Prewarm failed (skipped): \(error.localizedDescription)"
@@ -56,6 +59,13 @@ public final class SyncOrchestrator {
                     try backend.restartIME()
                     finalRestartedIME = true
                 }
+            } else if prewarmRequested {
+                prewarmResult = PrewarmResult(
+                    attemptedCount: 0,
+                    warmedCount: 0,
+                    skipped: true,
+                    message: "Prewarm skipped (0 newly approved entries; use --prewarm-all to include synced entries)."
+                )
             }
 
             let combinedResult = SyncResult(

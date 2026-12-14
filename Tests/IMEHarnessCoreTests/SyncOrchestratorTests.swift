@@ -167,9 +167,17 @@ struct SyncOrchestratorTests {
         // Stopped before prewarm to avoid lock contention, then restarted after prewarm
         #expect(backend.restartCallCount == 2)
 
+        // Second sync with no newly approved entries skips prewarm with explanation
         let secondResult = try orchestrator.syncSpecialty(dryRun: false, restartIME: true, prewarm: true)
         #expect(prewarmer.calls.count == 1)
-        #expect(secondResult.prewarmResult == nil)
+        #expect(secondResult.prewarmResult?.skipped == true)
+        #expect(secondResult.prewarmResult?.message.contains("use --prewarm-all") == true)
+
+        // --prewarm-all includes already-synced entries
+        let allResult = try orchestrator.syncSpecialty(dryRun: false, restartIME: true, prewarm: false, prewarmAll: true)
+        #expect(prewarmer.calls.count == 2)
+        #expect(allResult.prewarmResult?.warmedCount == 1)
+        #expect(allResult.prewarmResult?.skipped == false)
     }
 
     @Test("Prewarm failure degrades gracefully without failing sync")

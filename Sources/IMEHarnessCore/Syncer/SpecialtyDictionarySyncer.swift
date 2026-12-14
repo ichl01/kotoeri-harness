@@ -302,14 +302,21 @@ public final class SpecialtyDictionarySyncer: DictionarySyncBackend, @unchecked 
             detail: registered ? "Registered in \(Self.specialtyDictionariesKey)" : "Not registered yet (current: \(currentList))"
         ))
 
-        let autocorrectionEnabled = UserDefaults(suiteName: Self.kotoeriDomain)?.bool(forKey: "JIMPrefAutocorrectionKey") ?? false
+        let rawAutocorrection = UserDefaults(suiteName: Self.kotoeriDomain)?.object(forKey: "JIMPrefAutocorrectionKey") as? Bool
+        let autocorrectionEnabled = rawAutocorrection ?? true
+        let autocorrectionDetail: String
+        if let rawAutocorrection {
+            autocorrectionDetail = rawAutocorrection
+                ? "JIMPrefAutocorrectionKey is ON. Live conversion autocorrection may override custom/short readings before full input."
+                : "JIMPrefAutocorrectionKey is OFF."
+        } else {
+            autocorrectionDetail = "JIMPrefAutocorrectionKey is unset (macOS default: ON). Live conversion autocorrection may override custom/short readings before full input."
+        }
         checks.append(DiagnosticCheck(
             name: "autocorrection",
             passed: true,
             warning: autocorrectionEnabled,
-            detail: autocorrectionEnabled
-                ? "JIMPrefAutocorrectionKey is ON. Live conversion autocorrection may override custom/short readings before full input."
-                : "JIMPrefAutocorrectionKey is OFF."
+            detail: autocorrectionDetail
         ))
 
         return DiagnosticReport(checks: checks)

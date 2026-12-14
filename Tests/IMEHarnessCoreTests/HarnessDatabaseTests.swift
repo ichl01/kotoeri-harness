@@ -39,6 +39,16 @@ struct HarnessDatabaseTests {
         let afterSync = try db.getEntry(id: second.id)
         #expect(afterSync.status == .synced)
 
+        let reAdded = try db.upsertEntry(
+            reading: "あんてぃ",
+            surface: "Anti",
+            pos: .organizationName,
+            status: .approved,
+            sourceKind: .manual
+        )
+        #expect(reAdded.status == .approved)
+        #expect(reAdded.hitCount == 3)
+
         try db.removeEntry(id: second.id)
         #expect(try db.listEntries().isEmpty)
     }

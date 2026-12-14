@@ -123,7 +123,7 @@ public final class HarnessDatabase {
                 source_kind = COALESCE(?, source_kind),
                 source_detail = COALESCE(?, source_detail),
                 status = CASE
-                    WHEN ? = 'approved' AND status = 'pending' THEN 'approved'
+                    WHEN ? = 'approved' THEN 'approved'
                     WHEN ? = 'synced' THEN 'synced'
                     ELSE status
                 END,
