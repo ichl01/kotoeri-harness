@@ -71,6 +71,8 @@ public final class CLIApp {
                 return try handleSync(rest)
             case "reconcile":
                 return try handleReconcile(rest)
+            case "daemon":
+                return try handleDaemon(rest)
             case "status":
                 return try handleStatus()
             case "doctor":
@@ -400,6 +402,73 @@ public final class CLIApp {
         return CLIOutput(exitCode: 0, stdout: lines.joined(separator: "\n") + "\n")
     }
 
+    private func handleDaemon(_ args: [String]) throws -> CLIOutput {
+        var port = 48123
+        var intervalSeconds: TimeInterval = 300
+        var enableClipboard = true
+        var prewarm = false
+        var once = false
+
+        var i = 0
+        while i < args.count {
+            let arg = args[i]
+            switch arg {
+            case "--port":
+                i += 1
+                guard i < args.count, let parsed = Int(args[i]), parsed > 0 && parsed <= 65535 else {
+                    return CLIOutput(exitCode: 1, stderr: "Invalid --port value\n")
+                }
+                port = parsed
+            case "--interval":
+                i += 1
+                guard i < args.count, let parsed = TimeInterval(args[i]), parsed > 0 else {
+                    return CLIOutput(exitCode: 1, stderr: "Invalid --interval value\n")
+                }
+                intervalSeconds = parsed
+            case "--no-clipboard":
+                enableClipboard = false
+            case "--prewarm":
+                prewarm = true
+            case "--once":
+                once = true
+            default:
+                return CLIOutput(exitCode: 1, stderr: "Unknown option: \(arg)\n")
+            }
+            i += 1
+        }
+
+        if once {
+            let processor = DaemonBatchProcessor(
+                database: database,
+                backend: backend,
+                prewarmer: prewarmer,
+                learningDBReader: learningDBReader,
+                config: config,
+                transport: transport
+            )
+            let res = try processor.runOnce(prewarm: prewarm)
+            return CLIOutput(
+                exitCode: 0,
+                stdout: "Daemon batch complete: events=\(res.processedEvents), added=\(res.addedCandidates), promoted=\(res.promotedTrials), rejected=\(res.rejectedTrials), synced=\(res.synced)\n"
+            )
+        }
+
+        let runner = DaemonRunner(
+            database: database,
+            backend: backend,
+            prewarmer: prewarmer,
+            learningDBReader: learningDBReader,
+            config: config,
+            transport: transport,
+            port: port,
+            intervalSeconds: intervalSeconds,
+            enableClipboard: enableClipboard,
+            prewarm: prewarm
+        )
+        try runner.runForever()
+        return CLIOutput(exitCode: 0, stdout: "Daemon stopped.\n")
+    }
+
     private func handleStatus() throws -> CLIOutput {
         let counts = try database.countsByStatus()
         let latestSync = try database.latestSyncHistory()
@@ -449,6 +518,7 @@ public final class CLIApp {
           ime-harness ingest <file|-> [--provider auto|rule|gemini|ollama|openai|anthropic|apple] [--auto-approve|--auto-trial]
           ime-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]
           ime-harness reconcile [--ttl-days 14] [--sync]
+          ime-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--prewarm] [--once]
           ime-harness status
           ime-harness doctor
           ime-harness uninstall

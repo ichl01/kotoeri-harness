@@ -369,6 +369,57 @@ public final class HarnessDatabase {
         try stepDone(stmt)
     }
 
+    public func listUnprocessedEvents(limit: Int = 50) throws -> [IngestEvent] {
+        let sql = """
+        SELECT id, source_kind, content_hash, raw_text, processed, created_at
+        FROM events
+        WHERE processed = 0
+        ORDER BY id ASC
+        LIMIT ?;
+        """
+        let stmt = try prepare(sql)
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int64(stmt, 1, Int64(limit))
+
+        var events: [IngestEvent] = []
+        while true {
+            let rc = sqlite3_step(stmt)
+            if rc == SQLITE_ROW {
+                let id = sqlite3_column_int64(stmt, 0)
+                let sourceKind = columnText(stmt, 1).flatMap { SourceKind(rawValue: $0) } ?? .file
+                let hash = columnText(stmt, 2) ?? ""
+                let rawText = columnText(stmt, 3) ?? ""
+                let processed = sqlite3_column_int(stmt, 4) != 0
+                let createdAt = columnText(stmt, 5) ?? ""
+                events.append(IngestEvent(
+                    id: id,
+                    sourceKind: sourceKind,
+                    contentHash: hash,
+                    rawText: rawText,
+                    processed: processed,
+                    createdAt: createdAt
+                ))
+            } else if rc == SQLITE_DONE {
+                break
+            } else {
+                throw HarnessDatabaseError.stepFailed(lastErrorMessage())
+            }
+        }
+        return events
+    }
+
+    public func markEventsProcessed(ids: [Int64]) throws {
+        guard !ids.isEmpty else { return }
+        let placeholders = ids.map { _ in "?" }.joined(separator: ", ")
+        let sql = "UPDATE events SET processed = 1 WHERE id IN (\(placeholders));"
+        let stmt = try prepare(sql)
+        defer { sqlite3_finalize(stmt) }
+        for (index, id) in ids.enumerated() {
+            sqlite3_bind_int64(stmt, Int32(index + 1), id)
+        }
+        try stepDone(stmt)
+    }
+
     public func recordSyncHistory(
         route: SyncRoute,
         entryCount: Int,
