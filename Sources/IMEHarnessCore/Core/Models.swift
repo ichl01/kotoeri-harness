@@ -54,6 +54,7 @@ public enum SyncRoute: String, Codable, CaseIterable, Sendable {
 
 public enum EntryStatus: String, Codable, CaseIterable, Sendable {
     case pending
+    case trial
     case approved
     case synced
     case rejected

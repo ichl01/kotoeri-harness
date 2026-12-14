@@ -3,10 +3,11 @@ import Foundation
 public enum LLMProvider: String, Codable, CaseIterable, Sendable {
     case auto
     case rule
-    case apple
+    case gemini
     case ollama
     case openai
     case anthropic
+    case apple
 }
 
 public struct HarnessConfig: Codable, Equatable, Sendable {
@@ -14,6 +15,7 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
     public var provider: LLMProvider
     public var model: String
     public var ollamaBaseURL: String
+    public var geminiAPIKey: String?
     public var openAIAPIKey: String?
     public var anthropicAPIKey: String?
 
@@ -22,6 +24,7 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
         provider: LLMProvider,
         model: String,
         ollamaBaseURL: String,
+        geminiAPIKey: String? = nil,
         openAIAPIKey: String? = nil,
         anthropicAPIKey: String? = nil
     ) {
@@ -29,6 +32,7 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
         self.provider = provider
         self.model = model
         self.ollamaBaseURL = ollamaBaseURL
+        self.geminiAPIKey = geminiAPIKey
         self.openAIAPIKey = openAIAPIKey
         self.anthropicAPIKey = anthropicAPIKey
     }
@@ -53,6 +57,8 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
             return "auto"
         case .rule:
             return "rule-based"
+        case .gemini:
+            return "gemini-2.5-flash"
         case .apple:
             return "apple-foundation-models"
         case .ollama:
@@ -90,6 +96,8 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
             ?? nonEmpty(fileConfig?.ollamaBaseURL)
             ?? "http://127.0.0.1:11434"
 
+        let geminiKey = nonEmpty(environment["GEMINI_API_KEY"])
+            ?? nonEmpty(fileConfig?.geminiAPIKey)
         let openAIKey = nonEmpty(environment["OPENAI_API_KEY"])
             ?? nonEmpty(fileConfig?.openAIAPIKey)
         let anthropicKey = nonEmpty(environment["ANTHROPIC_API_KEY"])
@@ -100,6 +108,7 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
             provider: provider,
             model: model,
             ollamaBaseURL: ollamaURL,
+            geminiAPIKey: geminiKey,
             openAIAPIKey: openAIKey,
             anthropicAPIKey: anthropicKey
         )
@@ -123,6 +132,7 @@ private struct PartialFileConfig: Codable {
     let provider: String?
     let model: String?
     let ollamaBaseURL: String?
+    let geminiAPIKey: String?
     let openAIAPIKey: String?
     let anthropicAPIKey: String?
 }

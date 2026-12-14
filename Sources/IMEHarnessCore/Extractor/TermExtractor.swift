@@ -119,23 +119,25 @@ public final class TermExtractor {
 
         case .auto:
             let ruleCandidates = ruleExtractor.extract(from: trimmed)
-            if AppleFoundationExtractor.isAvailable() {
-                if let appleCandidates = try? AppleFoundationExtractor().extract(from: trimmed) {
-                    return Self.mergeCandidates(ruleCandidates, appleCandidates)
-                }
-                return ruleCandidates
-            }
-            if ruleCandidates.isEmpty {
-                let ollamaModel = HarnessConfig.defaultModel(for: .ollama)
-                if let llmCandidates = try? extractViaHTTP(provider: .ollama, model: ollamaModel, text: trimmed) {
-                    return llmCandidates
+            // FoundationModels is opt-in only (--provider apple). Auto uses configured external LLM API if present, else rule-only.
+            if let fallbackProvider = configuredExternalProvider() {
+                let llmModel = HarnessConfig.defaultModel(for: fallbackProvider)
+                if let llmCandidates = try? extractViaHTTP(provider: fallbackProvider, model: llmModel, text: trimmed) {
+                    return Self.mergeCandidates(ruleCandidates, llmCandidates)
                 }
             }
             return ruleCandidates
 
-        case .ollama, .openai, .anthropic:
+        case .gemini, .ollama, .openai, .anthropic:
             return try extractViaHTTP(provider: provider, model: model, text: trimmed)
         }
+    }
+
+    private func configuredExternalProvider() -> LLMProvider? {
+        if let key = config.geminiAPIKey, !key.isEmpty { return .gemini }
+        if let key = config.openAIAPIKey, !key.isEmpty { return .openai }
+        if let key = config.anthropicAPIKey, !key.isEmpty { return .anthropic }
+        return nil
     }
 
     private func extractViaHTTP(provider: LLMProvider, model: String, text: String) throws -> [ExtractedCandidate] {
@@ -151,12 +153,29 @@ public final class TermExtractor {
         return try Self.parseCandidatesJSON(from: contentText)
     }
 
-    private static func mergeCandidates(_ primary: [ExtractedCandidate], _ secondary: [ExtractedCandidate]) -> [ExtractedCandidate] {
+    public static func mergeCandidates(
+        _ ruleCandidates: [ExtractedCandidate],
+        _ llmCandidates: [ExtractedCandidate]
+    ) -> [ExtractedCandidate] {
         var result: [ExtractedCandidate] = []
-        var seen = Set<String>()
-        for item in primary + secondary {
-            let key = "\(CSVGenerator.normalizeReading(item.reading))\t\(item.surface.trimmingCharacters(in: .whitespacesAndNewlines))"
-            if seen.insert(key).inserted {
+        var seenPairs = Set<String>()
+        var ruleSurfaces = Set<String>()
+
+        for item in ruleCandidates {
+            let surface = item.surface.trimmingCharacters(in: .whitespacesAndNewlines)
+            let reading = CSVGenerator.normalizeReading(item.reading)
+            ruleSurfaces.insert(surface)
+            if seenPairs.insert("\(reading)\t\(surface)").inserted {
+                result.append(item)
+            }
+        }
+
+        for item in llmCandidates {
+            let surface = item.surface.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Rule-based reading for the same surface always wins over LLM guesses.
+            guard !ruleSurfaces.contains(surface) else { continue }
+            let reading = CSVGenerator.normalizeReading(item.reading)
+            if seenPairs.insert("\(reading)\t\(surface)").inserted {
                 result.append(item)
             }
         }
@@ -170,6 +189,34 @@ public final class TermExtractor {
         switch provider {
         case .auto, .rule, .apple:
             throw ExtractorError.providerUnavailable("HTTP request is not used for \(provider.rawValue) provider.")
+        case .gemini:
+            guard let apiKey = config.geminiAPIKey, !apiKey.isEmpty else {
+                throw ExtractorError.missingAPIKey("GEMINI_API_KEY")
+            }
+            guard let encodedModel = model.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+                  let encodedKey = apiKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                  let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent?key=\(encodedKey)") else {
+                throw ExtractorError.invalidEndpointURL("Gemini generateContent")
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let payload: [String: Any] = [
+                "systemInstruction": [
+                    "parts": [["text": system]]
+                ],
+                "contents": [
+                    [
+                        "role": "user",
+                        "parts": [["text": user]]
+                    ]
+                ],
+                "generationConfig": [
+                    "temperature": 0.1
+                ]
+            ]
+            req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+            return req
         case .ollama:
             let base = config.ollamaBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             guard let url = URL(string: "\(base)/api/chat") else {
@@ -244,6 +291,15 @@ public final class TermExtractor {
         switch provider {
         case .auto, .rule, .apple:
             throw ExtractorError.providerUnavailable("HTTP request is not used for \(provider.rawValue) provider.")
+        case .gemini:
+            if let candidates = root["candidates"] as? [[String: Any]],
+               let first = candidates.first,
+               let content = first["content"] as? [String: Any],
+               let parts = content["parts"] as? [[String: Any]],
+               let text = parts.first?["text"] as? String {
+                return text
+            }
+            throw ExtractorError.invalidResponseFormat("Missing candidates[0].content.parts[0].text in Gemini response")
         case .ollama:
             if let message = root["message"] as? [String: Any],
                let content = message["content"] as? String {

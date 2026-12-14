@@ -18,6 +18,7 @@ public final class CLIApp {
     private let database: HarnessDatabase
     private let backend: DictionarySyncBackend
     private let prewarmer: DictionaryPrewarmer
+    private let learningDBReader: LearningDBReader
     private let config: HarnessConfig
     private let transport: HTTPTransport
     private let stdinProvider: () -> String
@@ -26,6 +27,7 @@ public final class CLIApp {
         database: HarnessDatabase,
         backend: DictionarySyncBackend,
         prewarmer: DictionaryPrewarmer = MecabraPrewarmer(),
+        learningDBReader: LearningDBReader = SQLiteLearningDBReader(),
         config: HarnessConfig,
         transport: HTTPTransport = URLSessionHTTPTransport(),
         stdinProvider: @escaping () -> String = {
@@ -36,6 +38,7 @@ public final class CLIApp {
         self.database = database
         self.backend = backend
         self.prewarmer = prewarmer
+        self.learningDBReader = learningDBReader
         self.config = config
         self.transport = transport
         self.stdinProvider = stdinProvider
@@ -66,6 +69,8 @@ public final class CLIApp {
                 return try handleIngest(rest)
             case "sync":
                 return try handleSync(rest)
+            case "reconcile":
+                return try handleReconcile(rest)
             case "status":
                 return try handleStatus()
             case "doctor":
@@ -225,6 +230,7 @@ public final class CLIApp {
         var inputTarget: String?
         var providerOverride: LLMProvider?
         var autoApprove = false
+        var autoTrial = false
 
         var i = 0
         while i < args.count {
@@ -232,11 +238,13 @@ public final class CLIApp {
             if arg == "--provider" {
                 i += 1
                 guard i < args.count, let parsed = LLMProvider(rawValue: args[i].lowercased()) else {
-                    return CLIOutput(exitCode: 1, stderr: "Invalid --provider (expected auto, rule, apple, ollama, openai, or anthropic)\n")
+                    return CLIOutput(exitCode: 1, stderr: "Invalid --provider (expected auto, rule, gemini, ollama, openai, anthropic, or apple)\n")
                 }
                 providerOverride = parsed
             } else if arg == "--auto-approve" {
                 autoApprove = true
+            } else if arg == "--auto-trial" {
+                autoTrial = true
             } else if inputTarget == nil {
                 inputTarget = arg
             } else {
@@ -248,7 +256,7 @@ public final class CLIApp {
         guard let target = inputTarget else {
             return CLIOutput(
                 exitCode: 1,
-                stderr: "Usage: ime-harness ingest <file|-> [--provider ollama|openai|anthropic] [--auto-approve]\n"
+                stderr: "Usage: ime-harness ingest <file|-> [--provider auto|rule|gemini|ollama|openai|anthropic|apple] [--auto-approve|--auto-trial]\n"
             )
         }
 
@@ -272,18 +280,37 @@ public final class CLIApp {
 
         var addedCount = 0
         var skippedCount = 0
+        let trialExpiry = HarnessDatabase.isoTimestamp(Date().addingTimeInterval(14 * 86_400))
         for candidate in candidates {
             do {
                 let validReading = try CSVGenerator.validateReading(candidate.reading)
                 let validSurface = try CSVGenerator.validateSurface(candidate.surface)
                 let pos = PartOfSpeech.normalize(candidate.pos)
+                let entryStatus: EntryStatus
+                let expiresAt: String?
+                if autoApprove {
+                    entryStatus = .approved
+                    expiresAt = nil
+                } else if autoTrial {
+                    if candidate.confidence >= 0.90 {
+                        entryStatus = .approved
+                        expiresAt = nil
+                    } else {
+                        entryStatus = .trial
+                        expiresAt = trialExpiry
+                    }
+                } else {
+                    entryStatus = .pending
+                    expiresAt = nil
+                }
                 _ = try database.upsertEntry(
                     reading: validReading,
                     surface: validSurface,
                     pos: pos,
                     route: .specialty,
-                    status: autoApprove ? .approved : .pending,
+                    status: entryStatus,
                     confidence: candidate.confidence,
+                    expiresAt: expiresAt,
                     sourceKind: .file,
                     sourceDetail: sourceDetail
                 )
@@ -294,9 +321,10 @@ public final class CLIApp {
         }
         try database.markEventProcessed(hash: eventResult.hash)
 
+        let modeLabel = autoApprove ? "approved" : (autoTrial ? "auto-trial" : "pending")
         return CLIOutput(
             exitCode: 0,
-            stdout: "Ingested \(addedCount) candidates (\(skippedCount) skipped) as \(autoApprove ? "approved" : "pending").\n"
+            stdout: "Ingested \(addedCount) candidates (\(skippedCount) skipped) as \(modeLabel).\n"
         )
     }
 
@@ -339,13 +367,46 @@ public final class CLIApp {
         return CLIOutput(exitCode: 0, stdout: lines.joined(separator: "\n") + "\n")
     }
 
+    private func handleReconcile(_ args: [String]) throws -> CLIOutput {
+        var ttlDays = 14
+        var shouldSync = false
+        var i = 0
+        while i < args.count {
+            let arg = args[i]
+            if arg == "--ttl-days" {
+                i += 1
+                guard i < args.count, let days = Int(args[i]), days > 0 else {
+                    return CLIOutput(exitCode: 1, stderr: "Invalid --ttl-days value\n")
+                }
+                ttlDays = days
+            } else if arg == "--sync" {
+                shouldSync = true
+            } else {
+                return CLIOutput(exitCode: 1, stderr: "Unknown option: \(arg)\n")
+            }
+            i += 1
+        }
+
+        let reconciler = LearningDBReconciler(reader: learningDBReader)
+        let res = try reconciler.reconcile(database: database, ttlDays: ttlDays)
+        var lines = [
+            "Reconciled trial entries: promoted=\(res.promotedIDs.count), rejected_conflicted=\(res.rejectedConflictedIDs.count), rejected_expired=\(res.rejectedExpiredIDs.count), remaining_trial=\(res.remainingTrialCount)"
+        ]
+        if shouldSync {
+            let orchestrator = SyncOrchestrator(database: database, backend: backend, prewarmer: prewarmer)
+            let syncRes = try orchestrator.syncSpecialty(dryRun: false, restartIME: true)
+            lines.append(syncRes.message)
+        }
+        return CLIOutput(exitCode: 0, stdout: lines.joined(separator: "\n") + "\n")
+    }
+
     private func handleStatus() throws -> CLIOutput {
         let counts = try database.countsByStatus()
         let latestSync = try database.latestSyncHistory()
         var lines = [
             "Database: \(config.databasePath)",
             "Provider: \(config.provider.rawValue) (\(config.model))",
-            "Entries: pending=\(counts[.pending] ?? 0), approved=\(counts[.approved] ?? 0), synced=\(counts[.synced] ?? 0), rejected=\(counts[.rejected] ?? 0)"
+            "Entries: pending=\(counts[.pending] ?? 0), trial=\(counts[.trial] ?? 0), approved=\(counts[.approved] ?? 0), synced=\(counts[.synced] ?? 0), rejected=\(counts[.rejected] ?? 0)"
         ]
         if let latestSync {
             lines.append("Last sync: \(latestSync.createdAt) success=\(latestSync.success) entries=\(latestSync.entryCount) (\(latestSync.message))")
@@ -382,11 +443,12 @@ public final class CLIApp {
 
         Usage:
           ime-harness add <reading> <surface> [--pos 普通名詞] [--no-sync]
-          ime-harness list [--status pending|approved|synced|all] [--json]
+          ime-harness list [--status pending|trial|approved|synced|rejected|all] [--json]
           ime-harness approve <id|--all>
           ime-harness remove <id> [--sync]
-          ime-harness ingest <file|-> [--provider auto|rule|apple|ollama|openai|anthropic] [--auto-approve]
+          ime-harness ingest <file|-> [--provider auto|rule|gemini|ollama|openai|anthropic|apple] [--auto-approve|--auto-trial]
           ime-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]
+          ime-harness reconcile [--ttl-days 14] [--sync]
           ime-harness status
           ime-harness doctor
           ime-harness uninstall

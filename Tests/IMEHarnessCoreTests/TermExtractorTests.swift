@@ -78,4 +78,55 @@ struct TermExtractorTests {
             try extractor.extract(from: "テスト")
         }
     }
+
+    @Test("Extract candidates from Gemini generateContent response")
+    func extractFromGeminiResponse() throws {
+        let responseJSON = """
+        {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "[{\\"reading\\":\\"そうほうさい\\",\\"surface\\":\\"雙峰祭\\",\\"pos\\":\\"普通名詞\\",\\"confidence\\":0.94}]"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+        """
+        let transport = MockHTTPTransport(
+            nextResponse: HTTPResponseData(statusCode: 200, body: Data(responseJSON.utf8))
+        )
+        let config = HarnessConfig(
+            databasePath: ":memory:",
+            provider: .gemini,
+            model: "gemini-2.5-flash",
+            ollamaBaseURL: "http://127.0.0.1:11434",
+            geminiAPIKey: "test-gemini-key"
+        )
+        let extractor = TermExtractor(config: config, transport: transport)
+        let items = try extractor.extract(from: "雙峰祭の実行委員会")
+        #expect(items.count == 1)
+        #expect(items[0].reading == "そうほうさい")
+        #expect(items[0].surface == "雙峰祭")
+        #expect(transport.lastRequest?.url?.absoluteString.contains("gemini-2.5-flash:generateContent") == true)
+    }
+
+    @Test("Rule-based reading wins over LLM guess for the same surface")
+    func ruleReadingTakesPriorityInMerge() {
+        let ruleCandidates = [
+            ExtractedCandidate(reading: "つくばだいがく", surface: "筑波大学", pos: "組織名", confidence: 0.95)
+        ]
+        let llmCandidates = [
+            ExtractedCandidate(reading: "ちくばだいがく", surface: "筑波大学", pos: "組織名", confidence: 0.70),
+            ExtractedCandidate(reading: "そうほうさい", surface: "雙峰祭", pos: "普通名詞", confidence: 0.90)
+        ]
+
+        let merged = TermExtractor.mergeCandidates(ruleCandidates, llmCandidates)
+        #expect(merged.count == 2)
+        #expect(merged[0].reading == "つくばだいがく")
+        #expect(merged[1].surface == "雙峰祭")
+    }
 }

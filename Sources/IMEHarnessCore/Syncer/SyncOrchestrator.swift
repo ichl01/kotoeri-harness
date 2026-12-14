@@ -24,7 +24,9 @@ public final class SyncOrchestrator {
         let entries = try database.listSyncableEntries(route: .specialty)
         let newlyApproved = entries.filter { $0.status == .approved }
         let prewarmRequested = !dryRun && (prewarm || prewarmAll)
-        let prewarmTargets = prewarmAll ? entries : newlyApproved
+        let prewarmTargets = prewarmAll
+            ? entries.filter { $0.status == .approved || $0.status == .synced }
+            : newlyApproved
         let shouldPrewarm = prewarmRequested && !prewarmTargets.isEmpty
 
         do {

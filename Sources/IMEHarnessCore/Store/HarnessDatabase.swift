@@ -230,7 +230,7 @@ public final class HarnessDatabase {
         SELECT id, reading, surface, pos, route, status, confidence, hit_count,
                expires_at, source_kind, source_detail, created_at, updated_at
         FROM entries
-        WHERE route = ? AND status IN ('approved', 'synced')
+        WHERE route = ? AND status IN ('trial', 'approved', 'synced')
         ORDER BY id ASC;
         """
         let stmt = try prepare(sql)
@@ -249,6 +249,22 @@ public final class HarnessDatabase {
             }
         }
         return result
+    }
+
+    @discardableResult
+    public func updateEntryStatus(id: Int64, status: EntryStatus) throws -> DictionaryEntry {
+        let now = Self.isoTimestamp()
+        let sql = "UPDATE entries SET status = ?, updated_at = ? WHERE id = ?;"
+        let stmt = try prepare(sql)
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, status.rawValue)
+        bindText(stmt, 2, now)
+        sqlite3_bind_int64(stmt, 3, id)
+        try stepDone(stmt)
+        if sqlite3_changes(db) == 0 {
+            throw HarnessDatabaseError.entryNotFound(id)
+        }
+        return try getEntry(id: id)
     }
 
     @discardableResult
