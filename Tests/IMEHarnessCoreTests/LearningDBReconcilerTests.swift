@@ -112,11 +112,12 @@ struct LearningDBReconcilerTests {
         #expect(sqlite3_prepare_v2(handle, "INSERT INTO Words (Identifier, Reading, Surface) VALUES (1, ?, ?);", -1, &stmt, nil) == SQLITE_OK)
         let readingData = "てすいち".data(using: .utf16LittleEndian)!
         let surfaceData = "テスト単語壱".data(using: .utf16LittleEndian)!
+        let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
         _ = readingData.withUnsafeBytes { ptr in
-            sqlite3_bind_blob(stmt, 1, ptr.baseAddress, Int32(readingData.count), nil)
+            sqlite3_bind_blob(stmt, 1, ptr.baseAddress, Int32(readingData.count), sqliteTransient)
         }
         _ = surfaceData.withUnsafeBytes { ptr in
-            sqlite3_bind_blob(stmt, 2, ptr.baseAddress, Int32(surfaceData.count), nil)
+            sqlite3_bind_blob(stmt, 2, ptr.baseAddress, Int32(surfaceData.count), sqliteTransient)
         }
         #expect(sqlite3_step(stmt) == SQLITE_DONE)
         sqlite3_finalize(stmt)

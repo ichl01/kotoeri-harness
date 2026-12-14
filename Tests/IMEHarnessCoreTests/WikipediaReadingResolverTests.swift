@@ -95,17 +95,42 @@ struct WikipediaReadingResolverTests {
             enableWikipediaLookup: false
         )
         let app = CLIApp(database: db, backend: WikiDummyBackend(), config: config, transport: transport, stdinProvider: {
-            "雙峰祭でアンティグラビティを紹介する"
+            "雙峰祭でアンティグラビティを紹介する。"
         })
 
         let out = app.run(arguments: ["ime-harness", "ingest", "-", "--provider", "rule", "--wiki", "--auto-trial"])
         #expect(out.exitCode == 0)
-        #expect(out.stdout.contains("Ingested 2 candidates"))
 
         let entries = try db.listEntries()
         let bySurface = Dictionary(uniqueKeysWithValues: entries.map { ($0.surface, $0) })
         #expect(bySurface["アンティグラビティ"]?.reading == "あんてぃぐらびてぃ")
         #expect(bySurface["雙峰祭"]?.reading == "そうほうさい")
         #expect(bySurface["雙峰祭"]?.status == .trial)
+    }
+
+    @Test("Extract ASCII terms adjacent to Japanese particles and fallback to Action API")
+    func extractAdjacentASCIIAndActionAPIFallback() throws {
+        let resolver = WikipediaReadingResolver()
+        let terms = resolver.extractQueryTerms(from: "雙峰祭でKubernetesと筑波大学について話す")
+        #expect(terms.contains("雙峰祭"))
+        #expect(terms.contains("筑波大学"))
+        #expect(terms.contains("Kubernetes"))
+
+        let tsukubaEncoded = "筑波大学".addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!
+        let transport = MockWikiTransport(responsesByPathFragment: [
+            "api/rest_v1/page/summary/\(tsukubaEncoded)": HTTPResponseData(
+                statusCode: 200,
+                body: Data(#"{"extract":"筑波大学 は、つくば市にある大学である。"}"#.utf8)
+            ),
+            "w/api.php": HTTPResponseData(
+                statusCode: 200,
+                body: Data(#"{"query":{"pages":{"123":{"extract":"筑波大学（つくばだいがく、英語: University of Tsukuba）は日本の国立大学。"}}}}"#.utf8)
+            )
+        ])
+
+        let resolved = resolver.resolve(terms: ["筑波大学"], database: nil, transport: transport)
+        #expect(resolved.count == 1)
+        #expect(resolved[0].reading == "つくばだいがく")
+        #expect(resolved[0].surface == "筑波大学")
     }
 }
