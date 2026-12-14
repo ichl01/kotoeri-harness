@@ -75,6 +75,8 @@ public final class CLIApp {
                 return try handleDaemon(rest)
             case "inspect-learning":
                 return try handleInspectLearning(rest)
+            case "service":
+                return try handleService(rest)
             case "status":
                 return try handleStatus()
             case "doctor":
@@ -586,6 +588,91 @@ public final class CLIApp {
         return CLIOutput(exitCode: 0, stdout: message + "\n")
     }
 
+    private func handleService(_ args: [String]) throws -> CLIOutput {
+        guard let action = args.first else {
+            return CLIOutput(
+                exitCode: 1,
+                stderr: "Usage: kotoeri-harness service <install|uninstall|status> [options]\n"
+            )
+        }
+        let rest = Array(args.dropFirst())
+        switch action {
+        case "install":
+            var binaryPath = CommandLine.arguments.first ?? "/usr/local/bin/kotoeri-harness"
+            var port = 48123
+            var intervalSeconds = 300
+            var enableClipboard = true
+            var enableRetype = false
+            var prewarm = false
+            var enableWiki = false
+            var printOnly = false
+
+            var i = 0
+            while i < rest.count {
+                let arg = rest[i]
+                switch arg {
+                case "--binary":
+                    i += 1
+                    guard i < rest.count else {
+                        return CLIOutput(exitCode: 1, stderr: "Missing value for --binary\n")
+                    }
+                    binaryPath = (rest[i] as NSString).expandingTildeInPath
+                case "--port":
+                    i += 1
+                    guard i < rest.count, let parsed = Int(rest[i]), parsed > 0 && parsed <= 65535 else {
+                        return CLIOutput(exitCode: 1, stderr: "Invalid --port value\n")
+                    }
+                    port = parsed
+                case "--interval":
+                    i += 1
+                    guard i < rest.count, let parsed = Int(rest[i]), parsed > 0 else {
+                        return CLIOutput(exitCode: 1, stderr: "Invalid --interval value\n")
+                    }
+                    intervalSeconds = parsed
+                case "--no-clipboard":
+                    enableClipboard = false
+                case "--retype":
+                    enableRetype = true
+                case "--prewarm":
+                    prewarm = true
+                case "--wiki":
+                    enableWiki = true
+                case "--print-only":
+                    printOnly = true
+                default:
+                    return CLIOutput(exitCode: 1, stderr: "Unknown option: \(arg)\n")
+                }
+                i += 1
+            }
+
+            let options = LaunchAgentOptions(
+                binaryPath: binaryPath,
+                port: port,
+                intervalSeconds: intervalSeconds,
+                enableClipboard: enableClipboard,
+                enableRetype: enableRetype,
+                enableWiki: enableWiki,
+                prewarm: prewarm
+            )
+            if printOnly {
+                return CLIOutput(exitCode: 0, stdout: LaunchAgentManager.renderPlist(options: options) + "\n")
+            }
+            let message = try LaunchAgentManager.install(options: options)
+            return CLIOutput(exitCode: 0, stdout: message + "\n")
+
+        case "uninstall":
+            let message = try LaunchAgentManager.uninstall()
+            return CLIOutput(exitCode: 0, stdout: message + "\n")
+
+        case "status":
+            let message = try LaunchAgentManager.status()
+            return CLIOutput(exitCode: 0, stdout: message + "\n")
+
+        default:
+            return CLIOutput(exitCode: 1, stderr: "Unknown service action: \(action) (expected install, uninstall, or status)\n")
+        }
+    }
+
     public static func helpText() -> String {
         """
         kotoeri-harness \(version) - macOS Japanese IME dictionary harness
@@ -600,6 +687,7 @@ public final class CLIApp {
           kotoeri-harness reconcile [--ttl-days 14] [--sync]
           kotoeri-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--retype] [--prewarm] [--wiki] [--once]
           kotoeri-harness inspect-learning [--dir <path>] [--recent <N>] [--json]
+          kotoeri-harness service <install|uninstall|status> [--port 48123] [--interval 300] [--retype] [--prewarm] [--wiki] [--print-only]
           kotoeri-harness status
           kotoeri-harness doctor
           kotoeri-harness uninstall

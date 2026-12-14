@@ -103,7 +103,10 @@ ime-harness sync --prewarm
 ime-harness reconcile --sync
 
 # クリップボード監視 + ローカル HTTP 受信 + 定期バッチを起動
-ime-harness daemon --port 48123 --interval 300 --wiki --prewarm
+kotoeri-harness daemon --port 48123 --interval 300 --wiki --prewarm
+
+# macOS の launchd へ常駐登録する場合
+kotoeri-harness service install --binary /usr/local/bin/kotoeri-harness --wiki --prewarm
 ```
 
 ### 6. 状態確認・アンインストール
@@ -126,7 +129,9 @@ ime-harness uninstall
 | `ime-harness ingest <file\|-> [--provider auto\|rule\|gemini\|ollama\|openai\|anthropic\|apple] [--auto-approve\|--auto-trial] [--wiki]` | テキストから語彙候補を抽出し、DB に登録します。`apple` は macOS 26+ `FoundationModels` 向けの実験的オプトインです。 |
 | `ime-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]` | `trial`・`approved`・`synced` エントリを `.dictionarydata` へ反映します。`--prewarm` は新規承認分を、`--prewarm-all` は既存 `synced` 分も含めて `libmecabra` で事前学習します。 |
 | `ime-harness reconcile [--ttl-days 14] [--sync]` | `DynamicPhraseLexicon_ja_JP.db` を読み取り専用スキャンし、`trial` エントリを自動承認または自動否認します。 |
-| `ime-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--prewarm] [--wiki] [--once]` | クリップボード監視と `127.0.0.1` HTTP サーバーを起動し、バッチ抽出・`reconcile`・同期を定期実行します。`--once` はバッチ 1 回のみ実行して終了します。 |
+| `kotoeri-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--retype] [--prewarm] [--wiki] [--once]` | クリップボード監視・打ち直し観測（`--retype`、要 Accessibility 権限）・`127.0.0.1` HTTP サーバーを起動し、バッチ抽出・`reconcile`・同期を定期実行します。`--once` はバッチ 1 回のみ実行して終了します。 |
+| `kotoeri-harness inspect-learning [--dir <path>] [--recent <N>] [--json]` | macOS の 5 つの学習辞書 DB を読み取り専用で診断し、件数・同読み衝突・直近学習エントリを表示します。 |
+| `kotoeri-harness service <install\|uninstall\|status> [options]` | macOS の `launchd` LaunchAgent（`dev.kotoeri-harness.daemon`）の登録・解除・状態確認を行います（`--print-only` で plist 内容のみ出力）。 |
 | `ime-harness status` | DB パス、プロバイダ設定、ステータス別件数、最終同期履歴を表示します。 |
 | `ime-harness doctor` | macOS 環境・`Preferences.prefPane`・辞書ディレクトリ・`JIMPrefAutocorrectionKey` の診断を実行します。 |
 | `ime-harness uninstall` | `JIMPrefSpecialtyDictionariesKey` から `ime-harness.dictionarydata` を外し、辞書ファイルを削除します。 |
