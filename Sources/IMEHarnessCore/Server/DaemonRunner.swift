@@ -134,6 +134,7 @@ public final class DaemonRunner: @unchecked Sendable {
     private let port: Int
     private let intervalSeconds: TimeInterval
     private let enableClipboard: Bool
+    private let enableRetype: Bool
     private let prewarm: Bool
     private let enableWiki: Bool?
     private let dbLock = NSRecursiveLock()
@@ -150,6 +151,7 @@ public final class DaemonRunner: @unchecked Sendable {
         port: Int = 48123,
         intervalSeconds: TimeInterval = 300,
         enableClipboard: Bool = true,
+        enableRetype: Bool = false,
         prewarm: Bool = false,
         enableWiki: Bool? = nil
     ) {
@@ -162,6 +164,7 @@ public final class DaemonRunner: @unchecked Sendable {
         self.port = port
         self.intervalSeconds = intervalSeconds
         self.enableClipboard = enableClipboard
+        self.enableRetype = enableRetype
         self.prewarm = prewarm
         self.enableWiki = enableWiki
     }
@@ -184,6 +187,24 @@ public final class DaemonRunner: @unchecked Sendable {
             clipboardWatcher = watcher
         }
 
+        var retypeObserver: RetypeObserver?
+        if enableRetype {
+            let db = database
+            let lock = dbLock
+            let observer = RetypeObserver { retype in
+                lock.lock()
+                _ = try? db.recordEventIfNew(
+                    sourceKind: .retype,
+                    rawText: "\(retype.after)（訂正元: \(retype.before)）",
+                    processed: false
+                )
+                lock.unlock()
+            }
+            if observer.start() {
+                retypeObserver = observer
+            }
+        }
+
         let processor = DaemonBatchProcessor(
             database: database,
             backend: backend,
@@ -195,6 +216,7 @@ public final class DaemonRunner: @unchecked Sendable {
         )
 
         defer {
+            retypeObserver?.stop()
             clipboardWatcher?.stop()
             server.stop()
         }

@@ -73,6 +73,8 @@ public final class CLIApp {
                 return try handleReconcile(rest)
             case "daemon":
                 return try handleDaemon(rest)
+            case "inspect-learning":
+                return try handleInspectLearning(rest)
             case "status":
                 return try handleStatus()
             case "doctor":
@@ -414,6 +416,7 @@ public final class CLIApp {
         var port = 48123
         var intervalSeconds: TimeInterval = 300
         var enableClipboard = true
+        var enableRetype = false
         var prewarm = false
         var enableWiki: Bool?
         var once = false
@@ -436,6 +439,8 @@ public final class CLIApp {
                 intervalSeconds = parsed
             case "--no-clipboard":
                 enableClipboard = false
+            case "--retype":
+                enableRetype = true
             case "--prewarm":
                 prewarm = true
             case "--wiki":
@@ -474,11 +479,74 @@ public final class CLIApp {
             port: port,
             intervalSeconds: intervalSeconds,
             enableClipboard: enableClipboard,
+            enableRetype: enableRetype,
             prewarm: prewarm,
             enableWiki: enableWiki
         )
         try runner.runForever()
         return CLIOutput(exitCode: 0, stdout: "Daemon stopped.\n")
+    }
+
+    private func handleInspectLearning(_ args: [String]) throws -> CLIOutput {
+        var dir = LearningDBInspector.defaultDirectory()
+        var recentLimit = 0
+        var asJSON = false
+
+        var i = 0
+        while i < args.count {
+            let arg = args[i]
+            switch arg {
+            case "--dir":
+                i += 1
+                guard i < args.count else {
+                    return CLIOutput(exitCode: 1, stderr: "Missing value for --dir\n")
+                }
+                dir = (args[i] as NSString).expandingTildeInPath
+            case "--recent":
+                i += 1
+                guard i < args.count, let n = Int(args[i]), n >= 0 else {
+                    return CLIOutput(exitCode: 1, stderr: "Invalid --recent value\n")
+                }
+                recentLimit = n
+            case "--json":
+                asJSON = true
+            default:
+                return CLIOutput(exitCode: 1, stderr: "Unknown option: \(arg)\n")
+            }
+            i += 1
+        }
+
+        let inspector = LearningDBInspector(directory: dir)
+        let report = try inspector.inspect(recentLimit: recentLimit)
+
+        if asJSON {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(report)
+            let jsonText = String(data: data, encoding: .utf8) ?? "{}"
+            return CLIOutput(exitCode: 0, stdout: jsonText + "\n")
+        }
+
+        var lines = ["Directory: \(report.directory)"]
+        for db in report.databases {
+            if db.exists {
+                let seedStr = db.lastSeedValue.map(String.init) ?? "-"
+                lines.append("  \(db.name): words=\(db.wordCount), last_seed=\(seedStr)")
+            } else {
+                lines.append("  \(db.name): (missing)")
+            }
+        }
+        lines.append("Conflicts (same reading, multiple surfaces): \(report.conflicts.count)")
+        for conflict in report.conflicts.prefix(20) {
+            lines.append("  \(conflict.reading): \(conflict.surfaces.joined(separator: " / "))")
+        }
+        if !report.recentEntries.isEmpty {
+            lines.append("Recent learned entries:")
+            for item in report.recentEntries {
+                lines.append("  [seed=\(item.seed)] \(item.reading) -> \(item.surface)")
+            }
+        }
+        return CLIOutput(exitCode: 0, stdout: lines.joined(separator: "\n") + "\n")
     }
 
     private func handleStatus() throws -> CLIOutput {
@@ -530,7 +598,8 @@ public final class CLIApp {
           kotoeri-harness ingest <file|-> [--provider auto|rule|gemini|ollama|openai|anthropic|apple] [--auto-approve|--auto-trial] [--wiki]
           kotoeri-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]
           kotoeri-harness reconcile [--ttl-days 14] [--sync]
-          kotoeri-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--prewarm] [--wiki] [--once]
+          kotoeri-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--retype] [--prewarm] [--wiki] [--once]
+          kotoeri-harness inspect-learning [--dir <path>] [--recent <N>] [--json]
           kotoeri-harness status
           kotoeri-harness doctor
           kotoeri-harness uninstall
