@@ -56,7 +56,7 @@ public final class CLIApp {
             case "--help", "-h", "help":
                 return CLIOutput(exitCode: 0, stdout: Self.helpText())
             case "--version", "-v", "version":
-                return CLIOutput(exitCode: 0, stdout: "ime-harness \(Self.version)\n")
+                return CLIOutput(exitCode: 0, stdout: "kotoeri-harness \(Self.version)\n")
             case "add":
                 return try handleAdd(rest)
             case "list":
@@ -520,20 +520,20 @@ public final class CLIApp {
 
     public static func helpText() -> String {
         """
-        ime-harness \(version) - macOS Japanese IME dictionary harness
+        kotoeri-harness \(version) - macOS Japanese IME dictionary harness
 
         Usage:
-          ime-harness add <reading> <surface> [--pos 普通名詞] [--no-sync]
-          ime-harness list [--status pending|trial|approved|synced|rejected|all] [--json]
-          ime-harness approve <id|--all>
-          ime-harness remove <id> [--sync]
-          ime-harness ingest <file|-> [--provider auto|rule|gemini|ollama|openai|anthropic|apple] [--auto-approve|--auto-trial] [--wiki]
-          ime-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]
-          ime-harness reconcile [--ttl-days 14] [--sync]
-          ime-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--prewarm] [--wiki] [--once]
-          ime-harness status
-          ime-harness doctor
-          ime-harness uninstall
+          kotoeri-harness add <reading> <surface> [--pos 普通名詞] [--no-sync]
+          kotoeri-harness list [--status pending|trial|approved|synced|rejected|all] [--json]
+          kotoeri-harness approve <id|--all>
+          kotoeri-harness remove <id> [--sync]
+          kotoeri-harness ingest <file|-> [--provider auto|rule|gemini|ollama|openai|anthropic|apple] [--auto-approve|--auto-trial] [--wiki]
+          kotoeri-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]
+          kotoeri-harness reconcile [--ttl-days 14] [--sync]
+          kotoeri-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--prewarm] [--wiki] [--once]
+          kotoeri-harness status
+          kotoeri-harness doctor
+          kotoeri-harness uninstall
         """
     }
 }

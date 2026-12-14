@@ -30,7 +30,7 @@ public enum SpecialtySyncError: Error, LocalizedError, Equatable {
 }
 
 public final class SpecialtyDictionarySyncer: DictionarySyncBackend, @unchecked Sendable {
-    public static let dictionaryFilename = "ime-harness.dictionarydata"
+    public static let dictionaryFilename = "kotoeri-harness.dictionarydata"
     public static let kotoeriDomain = "com.apple.inputmethod.Kotoeri"
     public static let specialtyDictionariesKey = "JIMPrefSpecialtyDictionariesKey"
     public static let prefPanePath = "/System/Library/Input Methods/JapaneseIM-RomajiTyping.app/Contents/PlugIns/JapaneseIM-RomajiTyping.appex/Contents/Resources/Preferences.prefPane"
@@ -139,7 +139,7 @@ public final class SpecialtyDictionarySyncer: DictionarySyncBackend, @unchecked 
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
-        let sourceFileURL = tempDir.appendingPathComponent("ime-harness.txt")
+        let sourceFileURL = tempDir.appendingPathComponent("kotoeri-harness.txt")
         try csv.write(to: sourceFileURL, atomically: true, encoding: .utf8)
 
         guard let managerClass = NSClassFromString("JIMPrivateSpecialtyDictionaryManager") as? NSObject.Type else {

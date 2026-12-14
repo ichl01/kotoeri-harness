@@ -25,7 +25,7 @@ targets.append(contentsOf: [
         path: "Sources/IMEHarnessCore"
     ),
     .executableTarget(
-        name: "ime-harness",
+        name: "kotoeri-harness",
         dependencies: ["IMEHarnessCore"],
         path: "Sources/ime-harness"
     ),
@@ -37,13 +37,13 @@ targets.append(contentsOf: [
 ])
 
 let package = Package(
-    name: "ime-harness",
+    name: "kotoeri-harness",
     platforms: [
         .macOS(.v13)
     ],
     products: [
         .library(name: "IMEHarnessCore", targets: ["IMEHarnessCore"]),
-        .executable(name: "ime-harness", targets: ["ime-harness"])
+        .executable(name: "kotoeri-harness", targets: ["kotoeri-harness"])
     ],
     targets: targets
 )

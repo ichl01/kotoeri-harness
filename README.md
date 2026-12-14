@@ -1,10 +1,10 @@
-# ime-harness
+# kotoeri-harness
 
 macOS 標準の日本語入力プログラム（`JapaneseIM-RomajiTyping`）向けの辞書を、日常のテキストや作業コンテキストから自動で育成・管理する CLI ツール＆常駐デーモンです。
 
 標準の日本語 IME は一般的な語彙には強い一方で、専門用語・固有名詞・略語・人名などを手動で単語登録する手間がかかります。`ime-harness` は、テキストからの語彙抽出、ローカル SQLite マスター管理、macOS 標準の「追加辞書（Specialty Dictionary）」への非破壊な自動反映、さらに利用実績に応じた自動昇格・淘汰までを単一の Swift バイナリで提供します。
 
-関連リポジトリ: Chrome / Arc / Safari から閲覧・いいねしたテキストを送るブラウザ拡張は [`ime-harness-extension`](https://github.com/ichl01/ime-harness-extension) を参照してください。
+関連リポジトリ: Chrome / Arc / Safari から閲覧・いいねしたテキストを送るブラウザ拡張は [`kotoeri-harness-extension`](https://github.com/ichl01/kotoeri-harness-extension) を参照してください。
 
 ---
 
@@ -39,15 +39,15 @@ macOS 標準の日本語入力プログラム（`JapaneseIM-RomajiTyping`）向�
 ## ビルドとインストール
 
 ```bash
-git clone https://github.com/ichl01/ime-harness.git
-cd ime-harness
+git clone https://github.com/ichl01/kotoeri-harness.git
+cd kotoeri-harness
 swift build -c release
 ```
 
 ビルドしたバイナリをパスの通った場所へ配置します（例: `/usr/local/bin`）。
 
 ```bash
-cp .build/release/ime-harness /usr/local/bin/ime-harness
+cp .build/release/kotoeri-harness /usr/local/bin/kotoeri-harness
 ```
 
 ---
