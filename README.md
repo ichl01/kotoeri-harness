@@ -1,8 +1,10 @@
 # ime-harness
 
-macOS 標準の日本語入力プログラム（`JapaneseIM-RomajiTyping`）向けの辞書を、日常のテキストや作業コンテキストから自動で育成・管理する CLI ツールです。
+macOS 標準の日本語入力プログラム（`JapaneseIM-RomajiTyping`）向けの辞書を、日常のテキストや作業コンテキストから自動で育成・管理する CLI ツール＆常駐デーモンです。
 
-標準の日本語 IME は一般的な語彙には強い一方で、専門用語・固有名詞・略語・人名などの取り込みを手動で行う手間がかかります。`ime-harness` は、テキストからの語彙抽出（ローカル LLM / クラウド LLM）とローカル SQLite マスター管理、macOS 標準の「追加辞書（Specialty Dictionary）」への非破壊な自動反映を単一の Swift バイナリで提供します。
+標準の日本語 IME は一般的な語彙には強い一方で、専門用語・固有名詞・略語・人名などを手動で単語登録する手間がかかります。`ime-harness` は、テキストからの語彙抽出、ローカル SQLite マスター管理、macOS 標準の「追加辞書（Specialty Dictionary）」への非破壊な自動反映、さらに利用実績に応じた自動昇格・淘汰までを単一の Swift バイナリで提供します。
+
+関連リポジトリ: Chrome / Arc / Safari から閲覧・いいねしたテキストを送るブラウザ拡張は [`ime-harness-extension`](https://github.com/ichl01/ime-harness-extension) を参照してください。
 
 ---
 
@@ -10,25 +12,27 @@ macOS 標準の日本語入力プログラム（`JapaneseIM-RomajiTyping`）向�
 
 - **非破壊な追加辞書同期**:
   `~/Library/Dictionaries/JapaneseInputMethod/ime-harness.dictionarydata` の単一ファイルのみを生成・更新し、既存の追加辞書設定へ安全にマージします。標準のユーザ辞書（テキスト置換 / `TextReplacements.db`）や iCloud 同期には一切触れません。
-- **LLM による語彙抽出**:
-  メモ・技術記事・標準入力などのテキストから、標準辞書で変換しにくい専門用語や固有名詞を抽出し、ひらがなの読みと品詞タグを自動付与します。ローカルの Ollama をデフォルトとしつつ、OpenAI / Anthropic API にも対応しています。
-- **承認制ワークフローと重複排除**:
-  抽出された候補は `pending` → `approved` → `synced` のステータスでローカル SQLite DB に管理されます。同一テキストの再抽出を防ぐイベント重複排除や、出現回数（`hit_count`）の記録も備えています。
-- **外部ランタイム不要の Swift 単一バイナリ**:
-  Python や Node.js の実行環境をユーザーに要求せず、ビルドしたバイナリ 1 つで完結します。
-- **クリーンなアンインストール**:
-  `ime-harness uninstall` で、`com.apple.inputmethod.Kotoeri` の登録解除と `.dictionarydata` の削除を安全に行えます。
+- **ハイブリッド語彙抽出（LLM ゼロ〜外部 LLM / Wikipedia 補完）**:
+  - デフォルト（`auto`）は、ルビ付き表記（`漢字（よみ）`）やカタカナ複合語を LLM なしで高精度に抜く `RuleBasedExtractor` を軸に動作します。同一表記に対してはルール読みを常に優先します。
+  - Gemini / OpenAI / Anthropic の API キー、またはローカルの Ollama を設定している場合は、文脈からの難読固有名詞抽出も併用できます。
+  - `--wiki` を付けると、読みが取れなかった漢字複合語や大文字始まりの英字語について日本語 Wikipedia（REST API ＋ Action API フォールバック）から読みを解決し、結果をローカル SQLite（`wiki_cache`）へキャッシュします。
+- **`trial` 仮登録 & 学習 DB 観測による自動承認 / 自動否認**:
+  `--auto-trial` で確信度の低い候補を `trial`（Pre-warming なし・変換候補の下位）として仮登録し、`ime-harness reconcile` で macOS の学習辞書（`DynamicPhraseLexicon_ja_JP.db`）を読み取り専用スキャンします。実際にユーザーが変換確定した語は `approved` へ自動昇格し、同読み衝突や TTL（デフォルト 14 日）超過の語は `rejected` へ自動整理されます。
+- **`libmecabra` による事前学習（Pre-warming）**:
+  `sync --prewarm`（または `--prewarm-all`）を使うと、承認済みエントリを macOS 標準の `libmecabra.dylib` 経由で学習辞書へ事前登録し、初回からライブ変換・上位候補に出やすくできます。
+- **常駐デーモン（`daemon`）**:
+  クリップボード監視（パスワードマネージャー由来の `ConcealedType` / `TransientType` や URL・シークレット文字列を自動除外）と `127.0.0.1` のローカル HTTP 受信サーバー（`POST /ingest`）を動かし、溜まったテキストを一定間隔でまとめて抽出・`reconcile`・同期します。
+- **外部ランタイム不要の Swift 単一バイナリ & クリーンなアンインストール**:
+  Python や Node.js なしで動作し、`ime-harness uninstall` で設定登録と生成ファイルを安全に解除できます。
 
 ---
 
 ## 動作要件
 
 - **実行環境**: macOS 13 (Ventura) 以降（日本語ローマ字入力 `JapaneseIM-RomajiTyping`）
-- **ビルド環境**: Swift 5.10 以降（Xcode Command Line Tools または Swift ツールチェーン）
-- **語彙抽出（`ingest` を利用する場合）**:
-  - [Ollama](https://ollama.com/)（デフォルト・ローカル完結）、または OpenAI / Anthropic の API キー
+- **ビルド環境**: Swift 5.10 以降（Xcode または Xcode Command Line Tools）
 - **Linux 上での開発・単体テスト**:
-  - Swift 5.10+ および `libsqlite3-dev`（ビジネスロジックと SQLite まわりの `swift test` が実行可能）
+  - Swift 5.10+ および `libsqlite3-dev`（コアロジック・SQLite・抽出・デーモンバッチの `swift test` が実行可能）
 
 ---
 
@@ -52,7 +56,7 @@ cp .build/release/ime-harness /usr/local/bin/ime-harness
 
 ### 1. 環境診断
 
-macOS の日本語入力設定バンドル（`Preferences.prefPane`）や辞書ディレクトリの状態を確認します。
+macOS の日本語入力設定バンドル（`Preferences.prefPane`）、辞書ディレクトリ、自動修正設定（`JIMPrefAutocorrectionKey`）の状態を確認します。
 
 ```bash
 ime-harness doctor
@@ -64,45 +68,48 @@ ime-harness doctor
 ime-harness add てすいち テスト単語壱 --pos 普通名詞
 ```
 
-`add` はデフォルトで即時同期まで実行します（追加だけ先に溜めたい場合は `--no-sync` を付けます）。
+追加だけ溜めたい場合は `--no-sync` を付けます。
 
-### 3. テキストやファイルから候補を抽出（`ingest`）
+### 3. テキストから候補を抽出（`ingest`）
 
 ```bash
-# ローカル Ollama を使ってファイルから抽出（デフォルト）
-ime-harness ingest ./notes.md
+# ルールベース + Wikipedia 補完で抽出（API キー不要）
+echo '雙峰祭でKubernetesと筑波大学について話す' | ime-harness ingest - --provider rule --wiki --auto-trial
 
-# 標準入力からパイプで渡す
-pbpaste | ime-harness ingest -
-
-# 抽出と同時に承認まで進める場合
-ime-harness ingest ./notes.md --auto-approve
+# ファイルから抽出（GEMINI_API_KEY 等があれば auto でハイブリッド抽出）
+ime-harness ingest ./notes.md --auto-trial
 ```
 
-### 4. 候補の確認・承認・同期
+### 4. 候補の確認・承認・同期・事前学習
 
 ```bash
-# 承認待ちの候補を確認
-ime-harness list --status pending
+# 候補一覧を確認
+ime-harness list
 
-# ID を指定して承認（または --all で一括承認）
-ime-harness approve 2
+# pending 候補を手動承認する場合
 ime-harness approve --all
 
 # 実際に反映される CSV を事前確認
 ime-harness sync --dry-run
 
-# macOS 日本語 IME へ同期
-ime-harness sync
+# 追加辞書へ同期（--prewarm で新規承認分を事前学習）
+ime-harness sync --prewarm
 ```
 
-### 5. 状態確認・アンインストール
+### 5. `trial` 候補の自動整理（`reconcile`）と常駐運用（`daemon`）
 
 ```bash
-# DB の件数や最終同期結果を確認
-ime-harness status
+# 学習 DB を読み取り専用スキャンして、使われた trial を昇格・期限切れを却下して再同期
+ime-harness reconcile --sync
 
-# macOS 日本語 IME からの登録解除と生成ファイルの削除
+# クリップボード監視 + ローカル HTTP 受信 + 定期バッチを起動
+ime-harness daemon --port 48123 --interval 300 --wiki --prewarm
+```
+
+### 6. 状態確認・アンインストール
+
+```bash
+ime-harness status
 ime-harness uninstall
 ```
 
@@ -113,13 +120,15 @@ ime-harness uninstall
 | コマンド | 説明 |
 | :--- | :--- |
 | `ime-harness add <reading> <surface> [--pos <品詞>] [--no-sync]` | 単語を承認済みとして登録し、IME へ同期します。`--pos` は `普通名詞`（デフォルト）, `サ変名詞`, `人名`, `地名`, `組織名`, `形容詞`, `副詞`, `接尾語`, `動詞`, `無品詞` を指定できます。 |
-| `ime-harness list [--status pending\|approved\|synced\|rejected\|all] [--json]` | 登録されているエントリを一覧表示します。 |
+| `ime-harness list [--status pending\|trial\|approved\|synced\|rejected\|all] [--json]` | 登録されているエントリを一覧表示します。 |
 | `ime-harness approve <id\|--all>` | `pending` 状態の候補を `approved` に変更します。 |
 | `ime-harness remove <id> [--sync]` | エントリを DB から削除します。`--sync` を付けると削除後の状態で辞書を再同期します。 |
-| `ime-harness ingest <file\|-> [--provider ollama\|openai\|anthropic] [--auto-approve]` | テキストから LLM で語彙候補を抽出し、DB に登録します。 |
-| `ime-harness sync [--dry-run] [--no-restart] [--prewarm]` | 承認済み・同期済みエントリを `.dictionarydata` へ反映します。`--no-restart` で IME プロセスの再起動をスキップします。`--prewarm` は事前学習フック用オプションです（現在 macOS 実機向けの組み込み準備中）。 |
-| `ime-harness status` | DB パス、LLM プロバイダ設定、ステータス別件数、最終同期履歴を表示します。 |
-| `ime-harness doctor` | macOS 環境・`Preferences.prefPane`・辞書ディレクトリの診断を実行します。 |
+| `ime-harness ingest <file\|-> [--provider auto\|rule\|gemini\|ollama\|openai\|anthropic\|apple] [--auto-approve\|--auto-trial] [--wiki]` | テキストから語彙候補を抽出し、DB に登録します。`apple` は macOS 26+ `FoundationModels` 向けの実験的オプトインです。 |
+| `ime-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]` | `trial`・`approved`・`synced` エントリを `.dictionarydata` へ反映します。`--prewarm` は新規承認分を、`--prewarm-all` は既存 `synced` 分も含めて `libmecabra` で事前学習します。 |
+| `ime-harness reconcile [--ttl-days 14] [--sync]` | `DynamicPhraseLexicon_ja_JP.db` を読み取り専用スキャンし、`trial` エントリを自動承認または自動否認します。 |
+| `ime-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--prewarm] [--wiki] [--once]` | クリップボード監視と `127.0.0.1` HTTP サーバーを起動し、バッチ抽出・`reconcile`・同期を定期実行します。`--once` はバッチ 1 回のみ実行して終了します。 |
+| `ime-harness status` | DB パス、プロバイダ設定、ステータス別件数、最終同期履歴を表示します。 |
+| `ime-harness doctor` | macOS 環境・`Preferences.prefPane`・辞書ディレクトリ・`JIMPrefAutocorrectionKey` の診断を実行します。 |
 | `ime-harness uninstall` | `JIMPrefSpecialtyDictionariesKey` から `ime-harness.dictionarydata` を外し、辞書ファイルを削除します。 |
 
 ---
@@ -132,8 +141,8 @@ ime-harness uninstall
 
 ```json
 {
-  "provider": "ollama",
-  "model": "qwen2.5:7b",
+  "provider": "auto",
+  "enableWikipediaLookup": true,
   "ollamaBaseURL": "http://127.0.0.1:11434"
 }
 ```
@@ -145,49 +154,31 @@ ime-harness uninstall
 | 環境変数 | 説明 | デフォルト |
 | :--- | :--- | :--- |
 | `IME_HARNESS_DB_PATH` | SQLite マスター DB のパス | macOS: `~/Library/Application Support/ime-harness/harness.db`<br>Linux: `~/.local/share/ime-harness/harness.db` |
-| `IME_HARNESS_PROVIDER` | 使用する LLM プロバイダ（`ollama` / `openai` / `anthropic`） | `ollama` |
-| `IME_HARNESS_MODEL` | 使用するモデル名 | `qwen2.5:7b` / `gpt-4o-mini` / `claude-3-5-haiku-latest` |
+| `IME_HARNESS_PROVIDER` | 抽出プロバイダ（`auto` / `rule` / `gemini` / `ollama` / `openai` / `anthropic` / `apple`） | `auto` |
+| `IME_HARNESS_MODEL` | 使用するモデル名 | プロバイダ既定値（`gemini-2.5-flash`, `qwen2.5:7b` 等） |
 | `IME_HARNESS_OLLAMA_URL` | Ollama サーバーのベース URL | `http://127.0.0.1:11434` |
-| `OPENAI_API_KEY` | OpenAI 利用時の API キー | なし |
-| `ANTHROPIC_API_KEY` | Anthropic 利用時の API キー | なし |
-
----
-
-## 仕組み
-
-1. **辞書の生成**:
-   macOS に標準搭載されている `Preferences.prefPane`（`JapaneseIM-RomajiTyping.appex` 内）を動的にロードし、`JIMPrivateSpecialtyDictionaryManager` を通じて CSV（`読み,表記,品詞`）をネイティブの `.dictionarydata`（XML plist + Marisa trie バイナリ）へコンパイルします。
-2. **設定への安全マージと反映**:
-   `com.apple.inputmethod.Kotoeri` の `JIMPrefSpecialtyDictionariesKey` 配列から既存の追加辞書一覧を読み取り、`ime-harness.dictionarydata` だけを安全に追加／削除したうえで設定変更通知を送り、`killall -9 JapaneseIM-RomajiTyping` で入力プロセスを再起動して反映します。
-3. **初回変換の挙動について**:
-   追加辞書に登録された語彙は Space キーによる本変換候補に現れます。未学習状態では標準辞書の既存分割より下位の候補に出る場合がありますが、1 回確定すると macOS 側の学習辞書（`DynamicPhraseLexicon_ja_JP.db` 等）に記憶され、以降はライブ変換や上位候補にも出やすくなります。
-
----
-
-## ロードマップ
-
-- **Phase 1（現在）**: コア CLI（SQLite マスター管理、LLM 語彙抽出、追加辞書 `.dictionarydata` 同期、`doctor` / `uninstall`）
-- **Phase 2（予定）**:
-  - `daemon` サブコマンド（クリップボード監視、`127.0.0.1` ローカル HTTP 受信、定期同期）
-  - ブラウザ拡張（別リポジトリとして配布予定。閲覧・いいね等のコンテキストをローカルデーモンへ送信）
-  - `libmecabra` による事前学習（Pre-warming）およびオプトインのテキスト置換同期（iCloud 連携向け）
-- **Phase 3（予定）**:
-  - Accessibility API を用いた打ち直し観測（確定直後の削除・再入力パターンの自動学習）
-  - macOS 学習辞書 DB の読み取り専用診断
+| `IME_HARNESS_WIKI` | Wikipedia 読み解決の有効化（`1` / `true`） | `false` |
+| `GEMINI_API_KEY` | Gemini API キー | なし |
+| `OPENAI_API_KEY` | OpenAI API キー | なし |
+| `ANTHROPIC_API_KEY` | Anthropic API キー | なし |
 
 ---
 
 ## 開発・テスト
 
-macOS / Linux のどちらでもコアロジック・CSV 生成・SQLite CRUD・LLM レスポンスパーサ・CLI フローの単体テストを実行できます。
+Swift Testing（`import Testing`）で全ユニットテストを記述しています。
 
 ```bash
+# Xcode ありの macOS / Linux 環境
 swift test
+
+# Xcode.app なし（CommandLineTools のみ）の macOS 環境
+swift test --disable-sandbox -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
 ```
 
 ---
 
-## 注意事項
+## ライセンス & 注意事項
 
-- 追加辞書の生成には macOS 標準の入力メソッド設定バンドル（`Preferences.prefPane`）の内部クラスを動的ロードして利用しています。OS のメジャーアップデートで内部仕様が変更された場合は、`ime-harness doctor` で状態を確認してください。
-- 登録されたデータはすべてユーザーのローカル環境および選択した LLM プロバイダとの通信のみで完結します。
+- [MIT License](LICENSE)
+- 追加辞書の生成には macOS 標準の `Preferences.prefPane` 内部クラスを、事前学習には `libmecabra.dylib` を動的ロードして利用しています。OS のメジャーアップデート後に挙動が変わった場合は `ime-harness doctor` で状態を確認してください。
