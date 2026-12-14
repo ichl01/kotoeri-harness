@@ -65,11 +65,13 @@ swift build -c release
 
 ```bash
 # Apple Silicon Mac（Homebrew 利用環境・sudo 不要・推奨）
-cp .build/release/kotoeri-harness /opt/homebrew/bin/kotoeri-harness
+install -m 755 .build/release/kotoeri-harness /opt/homebrew/bin/kotoeri-harness
 
 # Intel Mac や /usr/local/bin へ置く場合
-sudo cp .build/release/kotoeri-harness /usr/local/bin/kotoeri-harness
+sudo install -m 755 .build/release/kotoeri-harness /usr/local/bin/kotoeri-harness
 ```
+
+> **Note (Apple Silicon macOS でアップデートするとき):** LaunchAgent などで稼働中のバイナリを `cp` でそのまま上書きすると、カーネルのコード署名キャッシュ（vnode）との不整合により次回実行時に `SIGKILL (exit 137)` で終了することがあります。新しい inode として配置される `install -m 755`（または事前に `rm -f` してから `cp`）を使うと回避できます。
 
 ---
 
