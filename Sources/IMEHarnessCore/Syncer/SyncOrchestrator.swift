@@ -36,6 +36,8 @@ public final class SyncOrchestrator {
             var finalRestartedIME = syncResult.restartedIME
 
             if shouldPrewarm {
+                // Stop IM process before writing to DynamicPhraseLexicon_ja_JP.db to avoid SQLite lock contention.
+                try? backend.restartIME()
                 do {
                     prewarmResult = try prewarmer.prewarm(
                         entries: newlyApproved,

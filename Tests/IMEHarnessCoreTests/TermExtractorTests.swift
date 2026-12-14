@@ -1,4 +1,5 @@
-import XCTest
+import Foundation
+import Testing
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -18,8 +19,10 @@ private final class MockHTTPTransport: HTTPTransport, @unchecked Sendable {
     }
 }
 
-final class TermExtractorTests: XCTestCase {
-    func testParseCandidatesJSONStripsCodeFences() throws {
+@Suite("TermExtractor")
+struct TermExtractorTests {
+    @Test("Strip markdown code fences when parsing candidates")
+    func parseCandidatesJSONStripsCodeFences() throws {
         let raw = """
         ```json
         [
@@ -29,12 +32,13 @@ final class TermExtractorTests: XCTestCase {
         ```
         """
         let candidates = try TermExtractor.parseCandidatesJSON(from: raw)
-        XCTAssertEqual(candidates.count, 2)
-        XCTAssertEqual(candidates[0].surface, "Mecabra")
-        XCTAssertEqual(candidates[1].pos, "地名")
+        #expect(candidates.count == 2)
+        #expect(candidates[0].surface == "Mecabra")
+        #expect(candidates[1].pos == "地名")
     }
 
-    func testExtractFromOllamaResponse() throws {
+    @Test("Extract candidates from Ollama chat response")
+    func extractFromOllamaResponse() throws {
         let responseJSON = """
         {
           "message": {
@@ -54,12 +58,13 @@ final class TermExtractorTests: XCTestCase {
         )
         let extractor = TermExtractor(config: config, transport: transport)
         let items = try extractor.extract(from: "macOS のことえりについて")
-        XCTAssertEqual(items.count, 1)
-        XCTAssertEqual(items[0].reading, "ことえり")
-        XCTAssertEqual(transport.lastRequest?.url?.absoluteString, "http://127.0.0.1:11434/api/chat")
+        #expect(items.count == 1)
+        #expect(items[0].reading == "ことえり")
+        #expect(transport.lastRequest?.url?.absoluteString == "http://127.0.0.1:11434/api/chat")
     }
 
-    func testMissingAPIKeyThrowsForOpenAI() {
+    @Test("Throw missingAPIKey when OpenAI key is nil")
+    func missingAPIKeyThrowsForOpenAI() {
         let transport = MockHTTPTransport(nextResponse: HTTPResponseData(statusCode: 200, body: Data()))
         let config = HarnessConfig(
             databasePath: ":memory:",
@@ -69,8 +74,8 @@ final class TermExtractorTests: XCTestCase {
             openAIAPIKey: nil
         )
         let extractor = TermExtractor(config: config, transport: transport)
-        XCTAssertThrowsError(try extractor.extract(from: "テスト")) { error in
-            XCTAssertEqual(error as? ExtractorError, .missingAPIKey("OPENAI_API_KEY"))
+        #expect(throws: ExtractorError.missingAPIKey("OPENAI_API_KEY")) {
+            try extractor.extract(from: "テスト")
         }
     }
 }

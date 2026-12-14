@@ -1,4 +1,5 @@
-import XCTest
+import Foundation
+import Testing
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -9,6 +10,7 @@ private final class MockSyncBackend: DictionarySyncBackend, @unchecked Sendable 
     var syncCallCount = 0
     var restartCallCount = 0
     var uninstallCallCount = 0
+    var includeWarningCheck = false
 
     func sync(entries: [DictionaryEntry], dryRun: Bool, restartIME: Bool) throws -> SyncResult {
         syncCallCount += 1
@@ -41,9 +43,18 @@ private final class MockSyncBackend: DictionarySyncBackend, @unchecked Sendable 
     }
 
     func diagnose() -> DiagnosticReport {
-        DiagnosticReport(checks: [
+        var checks = [
             DiagnosticCheck(name: "mock", passed: true, detail: "OK")
-        ])
+        ]
+        if includeWarningCheck {
+            checks.append(DiagnosticCheck(
+                name: "autocorrection",
+                passed: true,
+                warning: true,
+                detail: "JIMPrefAutocorrectionKey is ON."
+            ))
+        }
+        return DiagnosticReport(checks: checks)
     }
 }
 
@@ -77,8 +88,10 @@ private final class MockPrewarmer: DictionaryPrewarmer, @unchecked Sendable {
     }
 }
 
-final class SyncOrchestratorTests: XCTestCase {
-    func testEndToEndCLIFlow() throws {
+@Suite("SyncOrchestrator and CLI")
+struct SyncOrchestratorTests {
+    @Test("End-to-end CLI flow")
+    func endToEndCLIFlow() throws {
         let db = try HarnessDatabase(path: ":memory:")
         let backend = MockSyncBackend()
         let config = HarnessConfig(
@@ -98,50 +111,44 @@ final class SyncOrchestratorTests: XCTestCase {
             stdinProvider: { "Antigravity で ime-harness を開発する。" }
         )
 
-        // 1. Add manual entry without immediate sync
         let addOut = app.run(arguments: ["ime-harness", "add", "てすいち", "テスト単語壱", "--no-sync"])
-        XCTAssertEqual(addOut.exitCode, 0)
-        XCTAssertEqual(backend.syncCallCount, 0)
+        #expect(addOut.exitCode == 0)
+        #expect(backend.syncCallCount == 0)
 
-        // 2. Ingest from stdin as pending
         let ingestOut = app.run(arguments: ["ime-harness", "ingest", "-"])
-        XCTAssertEqual(ingestOut.exitCode, 0)
-        XCTAssertTrue(ingestOut.stdout.contains("Ingested 1 candidates"))
+        #expect(ingestOut.exitCode == 0)
+        #expect(ingestOut.stdout.contains("Ingested 1 candidates"))
 
-        // 3. Approve all pending
         let approveOut = app.run(arguments: ["ime-harness", "approve", "--all"])
-        XCTAssertEqual(approveOut.exitCode, 0)
-        XCTAssertTrue(approveOut.stdout.contains("Approved 1 pending entries"))
+        #expect(approveOut.exitCode == 0)
+        #expect(approveOut.stdout.contains("Approved 1 pending entries"))
 
-        // 4. Dry-run sync
         let dryRunOut = app.run(arguments: ["ime-harness", "sync", "--dry-run"])
-        XCTAssertEqual(dryRunOut.exitCode, 0)
-        XCTAssertTrue(dryRunOut.stdout.contains("てすいち,テスト単語壱,普通名詞"))
-        XCTAssertTrue(dryRunOut.stdout.contains("あんてぃぐらびてぃ,Antigravity,普通名詞"))
+        #expect(dryRunOut.exitCode == 0)
+        #expect(dryRunOut.stdout.contains("てすいち,テスト単語壱,普通名詞"))
+        #expect(dryRunOut.stdout.contains("あんてぃぐらびてぃ,Antigravity,普通名詞"))
 
-        // 5. Real sync marks entries as synced
         let syncOut = app.run(arguments: ["ime-harness", "sync"])
-        XCTAssertEqual(syncOut.exitCode, 0)
-        XCTAssertEqual(backend.syncedEntries.count, 2)
+        #expect(syncOut.exitCode == 0)
+        #expect(backend.syncedEntries.count == 2)
 
         let syncedList = try db.listEntries(status: .synced)
-        XCTAssertEqual(syncedList.count, 2)
+        #expect(syncedList.count == 2)
 
-        // 6. Status and doctor
         let statusOut = app.run(arguments: ["ime-harness", "status"])
-        XCTAssertEqual(statusOut.exitCode, 0)
-        XCTAssertTrue(statusOut.stdout.contains("synced=2"))
+        #expect(statusOut.exitCode == 0)
+        #expect(statusOut.stdout.contains("synced=2"))
 
         let doctorOut = app.run(arguments: ["ime-harness", "doctor"])
-        XCTAssertEqual(doctorOut.exitCode, 0)
+        #expect(doctorOut.exitCode == 0)
 
-        // 7. Uninstall
         let uninstallOut = app.run(arguments: ["ime-harness", "uninstall"])
-        XCTAssertEqual(uninstallOut.exitCode, 0)
-        XCTAssertEqual(backend.uninstallCallCount, 1)
+        #expect(uninstallOut.exitCode == 0)
+        #expect(backend.uninstallCallCount == 1)
     }
 
-    func testPrewarmRunsOnlyForNewlyApprovedEntries() throws {
+    @Test("Prewarm runs only for newly approved entries with pre- and post-restart")
+    func prewarmRunsOnlyForNewlyApprovedEntries() throws {
         let db = try HarnessDatabase(path: ":memory:")
         let backend = MockSyncBackend()
         let prewarmer = MockPrewarmer()
@@ -149,25 +156,24 @@ final class SyncOrchestratorTests: XCTestCase {
 
         _ = try db.upsertEntry(reading: "てすいち", surface: "テスト単語壱", status: .approved)
 
-        // Dry run with prewarm must not invoke prewarmer
         _ = try orchestrator.syncSpecialty(dryRun: true, restartIME: true, prewarm: true)
-        XCTAssertTrue(prewarmer.calls.isEmpty)
+        #expect(prewarmer.calls.isEmpty)
 
-        // First real sync prewarms the newly approved entry and restarts IME
         let firstResult = try orchestrator.syncSpecialty(dryRun: false, restartIME: true, prewarm: true)
-        XCTAssertEqual(prewarmer.calls.count, 1)
-        XCTAssertEqual(prewarmer.calls[0].map(\.surface), ["テスト単語壱"])
-        XCTAssertEqual(firstResult.prewarmResult?.warmedCount, 1)
-        XCTAssertTrue(firstResult.restartedIME)
-        XCTAssertEqual(backend.restartCallCount, 1)
+        #expect(prewarmer.calls.count == 1)
+        #expect(prewarmer.calls[0].map(\.surface) == ["テスト単語壱"])
+        #expect(firstResult.prewarmResult?.warmedCount == 1)
+        #expect(firstResult.restartedIME)
+        // Stopped before prewarm to avoid lock contention, then restarted after prewarm
+        #expect(backend.restartCallCount == 2)
 
-        // Second sync with no newly approved entries does not re-prewarm
         let secondResult = try orchestrator.syncSpecialty(dryRun: false, restartIME: true, prewarm: true)
-        XCTAssertEqual(prewarmer.calls.count, 1)
-        XCTAssertNil(secondResult.prewarmResult)
+        #expect(prewarmer.calls.count == 1)
+        #expect(secondResult.prewarmResult == nil)
     }
 
-    func testPrewarmFailureDoesNotFailSync() throws {
+    @Test("Prewarm failure degrades gracefully without failing sync")
+    func prewarmFailureDoesNotFailSync() throws {
         let db = try HarnessDatabase(path: ":memory:")
         let backend = MockSyncBackend()
         let prewarmer = MockPrewarmer()
@@ -182,11 +188,29 @@ final class SyncOrchestratorTests: XCTestCase {
 
         _ = try db.upsertEntry(reading: "めかぶら", surface: "Mecabra", status: .approved)
         let out = app.run(arguments: ["ime-harness", "sync", "--prewarm"])
-        XCTAssertEqual(out.exitCode, 0)
-        XCTAssertTrue(out.stdout.contains("Prewarm failed (skipped)"))
+        #expect(out.exitCode == 0)
+        #expect(out.stdout.contains("Prewarm failed (skipped)"))
 
         let synced = try db.listEntries(status: .synced)
-        XCTAssertEqual(synced.count, 1)
-        XCTAssertEqual(backend.restartCallCount, 1)
+        #expect(synced.count == 1)
+        #expect(backend.restartCallCount == 2)
+    }
+
+    @Test("Doctor prints WARN label while exiting with 0")
+    func doctorWarningKeepsExitCodeZero() throws {
+        let db = try HarnessDatabase(path: ":memory:")
+        let backend = MockSyncBackend()
+        backend.includeWarningCheck = true
+        let config = HarnessConfig(
+            databasePath: ":memory:",
+            provider: .ollama,
+            model: "qwen2.5:7b",
+            ollamaBaseURL: "http://127.0.0.1:11434"
+        )
+        let app = CLIApp(database: db, backend: backend, config: config)
+
+        let out = app.run(arguments: ["ime-harness", "doctor"])
+        #expect(out.exitCode == 0)
+        #expect(out.stdout.contains("[WARN] autocorrection:"))
     }
 }

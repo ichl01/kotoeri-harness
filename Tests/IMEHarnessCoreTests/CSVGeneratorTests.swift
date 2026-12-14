@@ -1,40 +1,56 @@
-import XCTest
+import Testing
 @testable import IMEHarnessCore
 
-final class CSVGeneratorTests: XCTestCase {
-    func testNormalizeKatakanaToHiragana() {
-        XCTAssertEqual(CSVGenerator.normalizeReading("テストタンゴ"), "てすとたんご")
-        XCTAssertEqual(CSVGenerator.normalizeReading("  アンティグラビティー "), "あんてぃぐらびてぃー")
+@Suite("CSVGenerator")
+struct CSVGeneratorTests {
+    @Test("Normalize Katakana readings to Hiragana")
+    func normalizeKatakanaToHiragana() {
+        #expect(CSVGenerator.normalizeReading("テストタンゴ") == "てすとたんご")
+        #expect(CSVGenerator.normalizeReading("  アンティグラビティー ") == "あんてぃぐらびてぃー")
     }
 
-    func testPartOfSpeechNormalization() {
-        XCTAssertEqual(PartOfSpeech.normalize("固有名詞"), .commonNoun)
-        XCTAssertEqual(PartOfSpeech.normalize("common noun"), .commonNoun)
-        XCTAssertEqual(PartOfSpeech.normalize("person name"), .personName)
-        XCTAssertEqual(PartOfSpeech.normalize("地名"), .placeName)
-        XCTAssertEqual(PartOfSpeech.normalize("unknown_pos"), .commonNoun)
+    @Test("Normalize part of speech tags")
+    func partOfSpeechNormalization() {
+        #expect(PartOfSpeech.normalize("固有名詞") == .commonNoun)
+        #expect(PartOfSpeech.normalize("common noun") == .commonNoun)
+        #expect(PartOfSpeech.normalize("person name") == .personName)
+        #expect(PartOfSpeech.normalize("地名") == .placeName)
+        #expect(PartOfSpeech.normalize("unknown_pos") == .commonNoun)
     }
 
-    func testFormatLineAndSmartQuoteEscaping() throws {
+    @Test("Format CSV line with smart quotes when needed")
+    func formatLineAndSmartQuoteEscaping() throws {
         let simple = try CSVGenerator.formatLine(reading: "てすいち", surface: "テスト単語壱", pos: .commonNoun)
-        XCTAssertEqual(simple, "てすいち,テスト単語壱,普通名詞")
+        #expect(simple == "てすいち,テスト単語壱,普通名詞")
 
         let withSpace = try CSVGenerator.formatLine(reading: "えーあい", surface: "AI Agent", pos: .commonNoun)
-        XCTAssertEqual(withSpace, "えーあい,“AI Agent”,普通名詞")
+        #expect(withSpace == "えーあい,“AI Agent”,普通名詞")
 
         let withComma = try CSVGenerator.formatLine(reading: "かんま", surface: "A,B", pos: .commonNoun)
-        XCTAssertEqual(withComma, "かんま,“A,B”,普通名詞")
+        #expect(withComma == "かんま,“A,B”,普通名詞")
     }
 
-    func testValidationRejectsInvalidInputs() {
-        XCTAssertThrowsError(try CSVGenerator.formatLine(reading: "", surface: "単語", pos: .commonNoun))
-        XCTAssertThrowsError(try CSVGenerator.formatLine(reading: "abc", surface: "単語", pos: .commonNoun))
-        XCTAssertThrowsError(try CSVGenerator.formatLine(reading: String(repeating: "あ", count: 33), surface: "単語", pos: .commonNoun))
-        XCTAssertThrowsError(try CSVGenerator.formatLine(reading: "あ", surface: String(repeating: "漢", count: 65), pos: .commonNoun))
-        XCTAssertThrowsError(try CSVGenerator.formatLine(reading: "あ", surface: "行\n改行", pos: .commonNoun))
+    @Test("Reject invalid readings and surfaces")
+    func validationRejectsInvalidInputs() {
+        #expect(throws: CSVValidationError.self) {
+            try CSVGenerator.formatLine(reading: "", surface: "単語", pos: .commonNoun)
+        }
+        #expect(throws: CSVValidationError.self) {
+            try CSVGenerator.formatLine(reading: "abc", surface: "単語", pos: .commonNoun)
+        }
+        #expect(throws: CSVValidationError.self) {
+            try CSVGenerator.formatLine(reading: String(repeating: "あ", count: 33), surface: "単語", pos: .commonNoun)
+        }
+        #expect(throws: CSVValidationError.self) {
+            try CSVGenerator.formatLine(reading: "あ", surface: String(repeating: "漢", count: 65), pos: .commonNoun)
+        }
+        #expect(throws: CSVValidationError.self) {
+            try CSVGenerator.formatLine(reading: "あ", surface: "行\n改行", pos: .commonNoun)
+        }
     }
 
-    func testGenerateSkipsInvalidEntriesAndUsesLF() {
+    @Test("Generate LF CSV and skip invalid entries")
+    func generateSkipsInvalidEntriesAndUsesLF() {
         let now = "2026-12-13T00:00:00Z"
         let entries = [
             DictionaryEntry(
@@ -55,8 +71,8 @@ final class CSVGeneratorTests: XCTestCase {
         ]
 
         let output = CSVGenerator.generate(from: entries)
-        XCTAssertEqual(output.includedCount, 2)
-        XCTAssertEqual(output.skippedEntries.count, 1)
-        XCTAssertEqual(output.csv, "てすいち,テスト単語壱,普通名詞\nたなか,田中,人名\n")
+        #expect(output.includedCount == 2)
+        #expect(output.skippedEntries.count == 1)
+        #expect(output.csv == "てすいち,テスト単語壱,普通名詞\nたなか,田中,人名\n")
     }
 }

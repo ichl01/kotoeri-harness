@@ -350,7 +350,15 @@ public final class CLIApp {
     private func handleDoctor() -> CLIOutput {
         let report = backend.diagnose()
         let lines = report.checks.map { check in
-            "[\(check.passed ? "OK" : "NG")] \(check.name): \(check.detail)"
+            let label: String
+            if !check.passed {
+                label = "NG"
+            } else if check.warning {
+                label = "WARN"
+            } else {
+                label = "OK"
+            }
+            return "[\(label)] \(check.name): \(check.detail)"
         }
         return CLIOutput(exitCode: report.allPassed ? 0 : 1, stdout: lines.joined(separator: "\n") + "\n")
     }

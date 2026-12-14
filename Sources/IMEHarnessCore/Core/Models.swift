@@ -196,11 +196,13 @@ public struct DiagnosticReport: Codable, Equatable, Sendable {
 public struct DiagnosticCheck: Codable, Equatable, Sendable {
     public let name: String
     public let passed: Bool
+    public let warning: Bool
     public let detail: String
 
-    public init(name: String, passed: Bool, detail: String) {
+    public init(name: String, passed: Bool, warning: Bool = false, detail: String) {
         self.name = name
         self.passed = passed
+        self.warning = warning
         self.detail = detail
     }
 }

@@ -1,8 +1,10 @@
-import XCTest
+import Testing
 @testable import IMEHarnessCore
 
-final class HarnessDatabaseTests: XCTestCase {
-    func testUpsertHitCountAndStatusTransitions() throws {
+@Suite("HarnessDatabase")
+struct HarnessDatabaseTests {
+    @Test("Upsert increments hitCount and transitions status")
+    func upsertHitCountAndStatusTransitions() throws {
         let db = try HarnessDatabase(path: ":memory:")
 
         let first = try db.upsertEntry(
@@ -13,11 +15,10 @@ final class HarnessDatabaseTests: XCTestCase {
             confidence: 0.8,
             sourceKind: .file
         )
-        XCTAssertEqual(first.reading, "あんてぃ")
-        XCTAssertEqual(first.hitCount, 1)
-        XCTAssertEqual(first.status, .pending)
+        #expect(first.reading == "あんてぃ")
+        #expect(first.hitCount == 1)
+        #expect(first.status == .pending)
 
-        // Upserting the same reading+surface+route increments hit_count
         let second = try db.upsertEntry(
             reading: "あんてぃ",
             surface: "Anti",
@@ -26,35 +27,36 @@ final class HarnessDatabaseTests: XCTestCase {
             confidence: 0.95,
             sourceKind: .manual
         )
-        XCTAssertEqual(second.id, first.id)
-        XCTAssertEqual(second.hitCount, 2)
-        XCTAssertEqual(second.status, .approved)
-        XCTAssertEqual(second.pos, .organizationName)
+        #expect(second.id == first.id)
+        #expect(second.hitCount == 2)
+        #expect(second.status == .approved)
+        #expect(second.pos == .organizationName)
 
         let syncable = try db.listSyncableEntries(route: .specialty)
-        XCTAssertEqual(syncable.count, 1)
+        #expect(syncable.count == 1)
 
         try db.markEntriesSynced(ids: [second.id])
         let afterSync = try db.getEntry(id: second.id)
-        XCTAssertEqual(afterSync.status, .synced)
+        #expect(afterSync.status == .synced)
 
         try db.removeEntry(id: second.id)
-        XCTAssertTrue(try db.listEntries().isEmpty)
+        #expect(try db.listEntries().isEmpty)
     }
 
-    func testEventDeduplicationAndSyncHistory() throws {
+    @Test("Event deduplication and sync history recording")
+    func eventDeduplicationAndSyncHistory() throws {
         let db = try HarnessDatabase(path: ":memory:")
 
         let e1 = try db.recordEventIfNew(sourceKind: .file, rawText: "同じテキスト")
-        XCTAssertTrue(e1.inserted)
+        #expect(e1.inserted)
 
         let e2 = try db.recordEventIfNew(sourceKind: .file, rawText: "同じテキスト")
-        XCTAssertFalse(e2.inserted)
-        XCTAssertEqual(e1.hash, e2.hash)
+        #expect(!e2.inserted)
+        #expect(e1.hash == e2.hash)
 
         try db.recordSyncHistory(route: .specialty, entryCount: 3, success: true, message: "OK")
         let latest = try db.latestSyncHistory()
-        XCTAssertEqual(latest?.entryCount, 3)
-        XCTAssertEqual(latest?.success, true)
+        #expect(latest?.entryCount == 3)
+        #expect(latest?.success == true)
     }
 }
