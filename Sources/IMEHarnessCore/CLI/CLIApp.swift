@@ -121,7 +121,7 @@ public final class CLIApp {
         guard positional.count >= 2 else {
             return CLIOutput(
                 exitCode: 1,
-                stderr: "Usage: ime-harness add <reading> <surface> [--pos 普通名詞] [--no-sync]\n"
+                stderr: "Usage: kotoeri-harness add <reading> <surface> [--pos 普通名詞] [--no-sync]\n"
             )
         }
 
@@ -193,7 +193,7 @@ public final class CLIApp {
 
     private func handleApprove(_ args: [String]) throws -> CLIOutput {
         guard let target = args.first else {
-            return CLIOutput(exitCode: 1, stderr: "Usage: ime-harness approve <id|--all>\n")
+            return CLIOutput(exitCode: 1, stderr: "Usage: kotoeri-harness approve <id|--all>\n")
         }
         if target == "--all" {
             let count = try database.approveAllPending()
@@ -219,7 +219,7 @@ public final class CLIApp {
             }
         }
         guard let idStr = idArg, let id = Int64(idStr) else {
-            return CLIOutput(exitCode: 1, stderr: "Usage: ime-harness remove <id> [--sync]\n")
+            return CLIOutput(exitCode: 1, stderr: "Usage: kotoeri-harness remove <id> [--sync]\n")
         }
 
         try database.removeEntry(id: id)
@@ -265,7 +265,7 @@ public final class CLIApp {
         guard let target = inputTarget else {
             return CLIOutput(
                 exitCode: 1,
-                stderr: "Usage: ime-harness ingest <file|-> [--provider auto|rule|gemini|ollama|openai|anthropic|apple] [--auto-approve|--auto-trial]\n"
+                stderr: "Usage: kotoeri-harness ingest <file|-> [--provider auto|rule|gemini|ollama|openai|anthropic|apple] [--auto-approve|--auto-trial]\n"
             )
         }
 

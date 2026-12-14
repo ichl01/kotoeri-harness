@@ -102,7 +102,7 @@ public struct WikipediaReadingResolver: Sendable {
 
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.setValue("ime-harness/\(CLIApp.version)", forHTTPHeaderField: "User-Agent")
+        request.setValue("kotoeri-harness/\(CLIApp.version)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         guard let response = try? transport.send(request) else {
@@ -124,7 +124,7 @@ public struct WikipediaReadingResolver: Sendable {
 
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.setValue("ime-harness/\(CLIApp.version)", forHTTPHeaderField: "User-Agent")
+        request.setValue("kotoeri-harness/\(CLIApp.version)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         guard let response = try? transport.send(request),

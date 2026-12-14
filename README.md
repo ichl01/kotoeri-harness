@@ -28,19 +28,19 @@
 ## 技術的な特徴
 
 - **非破壊な追加辞書同期**:
-  `~/Library/Dictionaries/JapaneseInputMethod/ime-harness.dictionarydata` の単一ファイルのみを生成・更新し、既存の追加辞書設定へ安全にマージします。標準のユーザ辞書（テキスト置換 / `TextReplacements.db`）や iCloud 同期には一切触れません。
+  `~/Library/Dictionaries/JapaneseInputMethod/kotoeri-harness.dictionarydata` の単一ファイルのみを生成・更新し、既存の追加辞書設定へ安全にマージします。標準のユーザ辞書（テキスト置換 / `TextReplacements.db`）や iCloud 同期には一切触れません。
 - **ハイブリッド語彙抽出（LLM ゼロ〜外部 LLM / Wikipedia 補完）**:
   - デフォルト（`auto`）は、ルビ付き表記（`漢字（よみ）`）やカタカナ複合語を LLM なしで高精度に抜く `RuleBasedExtractor` を軸に動作します。同一表記に対してはルール読みを常に優先します。
   - Gemini / OpenAI / Anthropic の API キー、またはローカルの Ollama を設定している場合は、文脈からの難読固有名詞抽出も併用できます。
   - `--wiki` を付けると、読みが取れなかった漢字複合語や大文字始まりの英字語について日本語 Wikipedia（REST API ＋ Action API フォールバック）から読みを解決し、結果をローカル SQLite（`wiki_cache`）へキャッシュします。
 - **`trial` 仮登録 & 学習 DB 観測による自動承認 / 自動否認**:
-  `--auto-trial` で確信度の低い候補を `trial`（Pre-warming なし・変換候補の下位）として仮登録し、`ime-harness reconcile` で macOS の学習辞書（`DynamicPhraseLexicon_ja_JP.db`）を読み取り専用スキャンします。実際にユーザーが変換確定した語は `approved` へ自動昇格し、同読み衝突や TTL（デフォルト 14 日）超過の語は `rejected` へ自動整理されます。
+  `--auto-trial` で確信度の低い候補を `trial`（Pre-warming なし・変換候補の下位）として仮登録し、`kotoeri-harness reconcile` で macOS の学習辞書（`DynamicPhraseLexicon_ja_JP.db`）を読み取り専用スキャンします。実際にユーザーが変換確定した語は `approved` へ自動昇格し、同読み衝突や TTL（デフォルト 14 日）超過の語は `rejected` へ自動整理されます。
 - **`libmecabra` による事前学習（Pre-warming）**:
   `sync --prewarm`（または `--prewarm-all`）を使うと、承認済みエントリを macOS 標準の `libmecabra.dylib` 経由で学習辞書へ事前登録し、初回からライブ変換・上位候補に出やすくできます。
 - **常駐デーモン（`daemon`）**:
   クリップボード監視（パスワードマネージャー由来の `ConcealedType` / `TransientType` や URL・シークレット文字列を自動除外）と `127.0.0.1` のローカル HTTP 受信サーバー（`POST /ingest`）を動かし、溜まったテキストを一定間隔でまとめて抽出・`reconcile`・同期します。
 - **外部ランタイム不要の Swift 単一バイナリ & クリーンなアンインストール**:
-  Python や Node.js なしで動作し、`ime-harness uninstall` で設定登録と生成ファイルを安全に解除できます。
+  Python や Node.js なしで動作し、`kotoeri-harness uninstall` で設定登録と生成ファイルを安全に解除できます。
 
 ---
 
@@ -61,10 +61,14 @@ cd kotoeri-harness
 swift build -c release
 ```
 
-ビルドしたバイナリをパスの通った場所へ配置します（例: `/usr/local/bin`）。
+ビルドしたバイナリをパスの通った場所へ配置します。
 
 ```bash
-cp .build/release/kotoeri-harness /usr/local/bin/kotoeri-harness
+# Apple Silicon Mac（Homebrew 利用環境・sudo 不要・推奨）
+cp .build/release/kotoeri-harness /opt/homebrew/bin/kotoeri-harness
+
+# Intel Mac や /usr/local/bin へ置く場合
+sudo cp .build/release/kotoeri-harness /usr/local/bin/kotoeri-harness
 ```
 
 ---
@@ -76,13 +80,13 @@ cp .build/release/kotoeri-harness /usr/local/bin/kotoeri-harness
 macOS の日本語入力設定バンドル（`Preferences.prefPane`）、辞書ディレクトリ、自動修正設定（`JIMPrefAutocorrectionKey`）の状態を確認します。
 
 ```bash
-ime-harness doctor
+kotoeri-harness doctor
 ```
 
 ### 2. 手動で単語を追加して即時反映
 
 ```bash
-ime-harness add てすいち テスト単語壱 --pos 普通名詞
+kotoeri-harness add てすいち テスト単語壱 --pos 普通名詞
 ```
 
 追加だけ溜めたい場合は `--no-sync` を付けます。
@@ -91,46 +95,46 @@ ime-harness add てすいち テスト単語壱 --pos 普通名詞
 
 ```bash
 # ルールベース + Wikipedia 補完で抽出（API キー不要）
-echo '雙峰祭でKubernetesと筑波大学について話す' | ime-harness ingest - --provider rule --wiki --auto-trial
+echo '雙峰祭でKubernetesと筑波大学について話す' | kotoeri-harness ingest - --provider rule --wiki --auto-trial
 
 # ファイルから抽出（GEMINI_API_KEY 等があれば auto でハイブリッド抽出）
-ime-harness ingest ./notes.md --auto-trial
+kotoeri-harness ingest ./notes.md --auto-trial
 ```
 
 ### 4. 候補の確認・承認・同期・事前学習
 
 ```bash
 # 候補一覧を確認
-ime-harness list
+kotoeri-harness list
 
 # pending 候補を手動承認する場合
-ime-harness approve --all
+kotoeri-harness approve --all
 
 # 実際に反映される CSV を事前確認
-ime-harness sync --dry-run
+kotoeri-harness sync --dry-run
 
 # 追加辞書へ同期（--prewarm で新規承認分を事前学習）
-ime-harness sync --prewarm
+kotoeri-harness sync --prewarm
 ```
 
 ### 5. `trial` 候補の自動整理（`reconcile`）と常駐運用（`daemon`）
 
 ```bash
 # 学習 DB を読み取り専用スキャンして、使われた trial を昇格・期限切れを却下して再同期
-ime-harness reconcile --sync
+kotoeri-harness reconcile --sync
 
 # クリップボード監視 + ローカル HTTP 受信 + 定期バッチを起動
 kotoeri-harness daemon --port 48123 --interval 300 --wiki --prewarm
 
-# macOS の launchd へ常駐登録する場合
-kotoeri-harness service install --binary /usr/local/bin/kotoeri-harness --wiki --prewarm
+# macOS の launchd へ常駐登録する場合（Apple Silicon の例）
+kotoeri-harness service install --binary /opt/homebrew/bin/kotoeri-harness --wiki --prewarm
 ```
 
 ### 6. 状態確認・アンインストール
 
 ```bash
-ime-harness status
-ime-harness uninstall
+kotoeri-harness status
+kotoeri-harness uninstall
 ```
 
 ---
@@ -139,19 +143,19 @@ ime-harness uninstall
 
 | コマンド | 説明 |
 | :--- | :--- |
-| `ime-harness add <reading> <surface> [--pos <品詞>] [--no-sync]` | 単語を承認済みとして登録し、IME へ同期します。`--pos` は `普通名詞`（デフォルト）, `サ変名詞`, `人名`, `地名`, `組織名`, `形容詞`, `副詞`, `接尾語`, `動詞`, `無品詞` を指定できます。 |
-| `ime-harness list [--status pending\|trial\|approved\|synced\|rejected\|all] [--json]` | 登録されているエントリを一覧表示します。 |
-| `ime-harness approve <id\|--all>` | `pending` 状態の候補を `approved` に変更します。 |
-| `ime-harness remove <id> [--sync]` | エントリを DB から削除します。`--sync` を付けると削除後の状態で辞書を再同期します。 |
-| `ime-harness ingest <file\|-> [--provider auto\|rule\|gemini\|ollama\|openai\|anthropic\|apple] [--auto-approve\|--auto-trial] [--wiki]` | テキストから語彙候補を抽出し、DB に登録します。`apple` は macOS 26+ `FoundationModels` 向けの実験的オプトインです。 |
-| `ime-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]` | `trial`・`approved`・`synced` エントリを `.dictionarydata` へ反映します。`--prewarm` は新規承認分を、`--prewarm-all` は既存 `synced` 分も含めて `libmecabra` で事前学習します。 |
-| `ime-harness reconcile [--ttl-days 14] [--sync]` | `DynamicPhraseLexicon_ja_JP.db` を読み取り専用スキャンし、`trial` エントリを自動承認または自動否認します。 |
+| `kotoeri-harness add <reading> <surface> [--pos <品詞>] [--no-sync]` | 単語を承認済みとして登録し、IME へ同期します。`--pos` は `普通名詞`（デフォルト）, `サ変名詞`, `人名`, `地名`, `組織名`, `形容詞`, `副詞`, `接尾語`, `動詞`, `無品詞` を指定できます。 |
+| `kotoeri-harness list [--status pending\|trial\|approved\|synced\|rejected\|all] [--json]` | 登録されているエントリを一覧表示します。 |
+| `kotoeri-harness approve <id\|--all>` | `pending` 状態の候補を `approved` に変更します。 |
+| `kotoeri-harness remove <id> [--sync]` | エントリを DB から削除します。`--sync` を付けると削除後の状態で辞書を再同期します。 |
+| `kotoeri-harness ingest <file\|-> [--provider auto\|rule\|gemini\|ollama\|openai\|anthropic\|apple] [--auto-approve\|--auto-trial] [--wiki]` | テキストから語彙候補を抽出し、DB に登録します。`apple` は macOS 26+ `FoundationModels` 向けの実験的オプトインです。 |
+| `kotoeri-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]` | `trial`・`approved`・`synced` エントリを `.dictionarydata` へ反映します。`--prewarm` は新規承認分を、`--prewarm-all` は既存 `synced` 分も含めて `libmecabra` で事前学習します。 |
+| `kotoeri-harness reconcile [--ttl-days 14] [--sync]` | `DynamicPhraseLexicon_ja_JP.db` を読み取り専用スキャンし、`trial` エントリを自動承認または自動否認します。 |
 | `kotoeri-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--retype] [--prewarm] [--wiki] [--once]` | クリップボード監視・打ち直し観測（`--retype`、要 Accessibility 権限）・`127.0.0.1` HTTP サーバーを起動し、バッチ抽出・`reconcile`・同期を定期実行します。`--once` はバッチ 1 回のみ実行して終了します。 |
 | `kotoeri-harness inspect-learning [--dir <path>] [--recent <N>] [--json]` | macOS の 5 つの学習辞書 DB を読み取り専用で診断し、件数・同読み衝突・直近学習エントリを表示します。 |
 | `kotoeri-harness service <install\|uninstall\|status> [options]` | macOS の `launchd` LaunchAgent（`dev.kotoeri-harness.daemon`）の登録・解除・状態確認を行います（`--print-only` で plist 内容のみ出力）。 |
-| `ime-harness status` | DB パス、プロバイダ設定、ステータス別件数、最終同期履歴を表示します。 |
-| `ime-harness doctor` | macOS 環境・`Preferences.prefPane`・辞書ディレクトリ・`JIMPrefAutocorrectionKey` の診断を実行します。 |
-| `ime-harness uninstall` | `JIMPrefSpecialtyDictionariesKey` から `ime-harness.dictionarydata` を外し、辞書ファイルを削除します。 |
+| `kotoeri-harness status` | DB パス、プロバイダ設定、ステータス別件数、最終同期履歴を表示します。 |
+| `kotoeri-harness doctor` | macOS 環境・`Preferences.prefPane`・辞書ディレクトリ・`JIMPrefAutocorrectionKey` の診断を実行します。 |
+| `kotoeri-harness uninstall` | `JIMPrefSpecialtyDictionariesKey` から `kotoeri-harness.dictionarydata` を外し、辞書ファイルを削除します。 |
 
 ---
 
@@ -159,7 +163,7 @@ ime-harness uninstall
 
 ### 設定ファイル（任意）
 
-`~/.config/ime-harness/config.json` を置くとデフォルト設定を上書きできます。
+`~/.config/kotoeri-harness/config.json` を置くとデフォルト設定を上書きできます。
 
 ```json
 {
@@ -175,11 +179,11 @@ ime-harness uninstall
 
 | 環境変数 | 説明 | デフォルト |
 | :--- | :--- | :--- |
-| `IME_HARNESS_DB_PATH` | SQLite マスター DB のパス | macOS: `~/Library/Application Support/ime-harness/harness.db`<br>Linux: `~/.local/share/ime-harness/harness.db` |
-| `IME_HARNESS_PROVIDER` | 抽出プロバイダ（`auto` / `rule` / `gemini` / `ollama` / `openai` / `anthropic` / `apple`） | `auto` |
-| `IME_HARNESS_MODEL` | 使用するモデル名 | プロバイダ既定値（`gemini-2.5-flash`, `qwen2.5:7b` 等） |
-| `IME_HARNESS_OLLAMA_URL` | Ollama サーバーのベース URL | `http://127.0.0.1:11434` |
-| `IME_HARNESS_WIKI` | Wikipedia 読み解決の有効化（`1` / `true`） | `false` |
+| `KOTOERI_HARNESS_DB_PATH` | SQLite マスター DB のパス | macOS: `~/Library/Application Support/kotoeri-harness/harness.db`<br>Linux: `~/.local/share/kotoeri-harness/harness.db` |
+| `KOTOERI_HARNESS_PROVIDER` | 抽出プロバイダ（`auto` / `rule` / `gemini` / `ollama` / `openai` / `anthropic` / `apple`） | `auto` |
+| `KOTOERI_HARNESS_MODEL` | 使用するモデル名 | プロバイダ既定値（`gemini-2.5-flash`, `qwen2.5:7b` 等） |
+| `KOTOERI_HARNESS_OLLAMA_URL` | Ollama サーバーのベース URL | `http://127.0.0.1:11434` |
+| `KOTOERI_HARNESS_WIKI` | Wikipedia 読み解決の有効化（`1` / `true`） | `false` |
 | `GEMINI_API_KEY` | Gemini API キー | なし |
 | `OPENAI_API_KEY` | OpenAI API キー | なし |
 | `ANTHROPIC_API_KEY` | Anthropic API キー | なし |
@@ -203,4 +207,4 @@ swift test --disable-sandbox -Xswiftc -plugin-path -Xswiftc /Library/Developer/C
 ## ライセンス & 注意事項
 
 - [MIT License](LICENSE)
-- 追加辞書の生成には macOS 標準の `Preferences.prefPane` 内部クラスを、事前学習には `libmecabra.dylib` を動的ロードして利用しています。OS のメジャーアップデート後に挙動が変わった場合は `ime-harness doctor` で状態を確認してください。
+- 追加辞書の生成には macOS 標準の `Preferences.prefPane` 内部クラスを、事前学習には `libmecabra.dylib` を動的ロードして利用しています。OS のメジャーアップデート後に挙動が変わった場合は `kotoeri-harness doctor` で状態を確認してください。

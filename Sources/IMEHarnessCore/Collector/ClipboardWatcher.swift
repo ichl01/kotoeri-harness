@@ -110,7 +110,7 @@ public final class ClipboardWatcher: @unchecked Sendable {
                 }
             }
         }
-        worker.name = "ime-harness.clipboard-watcher"
+        worker.name = "kotoeri-harness.clipboard-watcher"
         lock.lock()
         self.thread = worker
         lock.unlock()

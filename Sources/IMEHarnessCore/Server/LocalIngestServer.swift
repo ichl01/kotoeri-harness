@@ -182,7 +182,7 @@ public final class LocalIngestServer: @unchecked Sendable {
         let thread = Thread { [weak self] in
             self?.acceptLoop()
         }
-        thread.name = "ime-harness.local-ingest-server"
+        thread.name = "kotoeri-harness.local-ingest-server"
         self.acceptThread = thread
         stateLock.unlock()
         thread.start()

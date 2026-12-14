@@ -43,15 +43,15 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
     public static func defaultDatabasePath() -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         #if os(macOS)
-        return "\(home)/Library/Application Support/ime-harness/harness.db"
+        return "\(home)/Library/Application Support/kotoeri-harness/harness.db"
         #else
-        return "\(home)/.local/share/ime-harness/harness.db"
+        return "\(home)/.local/share/kotoeri-harness/harness.db"
         #endif
     }
 
     public static func defaultConfigFilePath() -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return "\(home)/.config/ime-harness/config.json"
+        return "\(home)/.config/kotoeri-harness/config.json"
     }
 
     public static func defaultModel(for provider: LLMProvider) -> String {
@@ -82,20 +82,24 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
             fileConfig = try? JSONDecoder().decode(PartialFileConfig.self, from: data)
         }
 
-        let dbPath = nonEmpty(environment["IME_HARNESS_DB_PATH"])
+        let dbPath = nonEmpty(environment["KOTOERI_HARNESS_DB_PATH"])
+            ?? nonEmpty(environment["IME_HARNESS_DB_PATH"])
             ?? nonEmpty(fileConfig?.databasePath)
             ?? defaultDatabasePath()
 
-        let providerRaw = nonEmpty(environment["IME_HARNESS_PROVIDER"])
+        let providerRaw = nonEmpty(environment["KOTOERI_HARNESS_PROVIDER"])
+            ?? nonEmpty(environment["IME_HARNESS_PROVIDER"])
             ?? nonEmpty(fileConfig?.provider)
             ?? LLMProvider.auto.rawValue
         let provider = LLMProvider(rawValue: providerRaw.lowercased()) ?? .auto
 
-        let model = nonEmpty(environment["IME_HARNESS_MODEL"])
+        let model = nonEmpty(environment["KOTOERI_HARNESS_MODEL"])
+            ?? nonEmpty(environment["IME_HARNESS_MODEL"])
             ?? nonEmpty(fileConfig?.model)
             ?? defaultModel(for: provider)
 
-        let ollamaURL = nonEmpty(environment["IME_HARNESS_OLLAMA_URL"])
+        let ollamaURL = nonEmpty(environment["KOTOERI_HARNESS_OLLAMA_URL"])
+            ?? nonEmpty(environment["IME_HARNESS_OLLAMA_URL"])
             ?? nonEmpty(fileConfig?.ollamaBaseURL)
             ?? "http://127.0.0.1:11434"
 
@@ -106,7 +110,8 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
         let anthropicKey = nonEmpty(environment["ANTHROPIC_API_KEY"])
             ?? nonEmpty(fileConfig?.anthropicAPIKey)
 
-        let wikiEnv = nonEmpty(environment["IME_HARNESS_WIKI"])?.lowercased()
+        let wikiEnv = (nonEmpty(environment["KOTOERI_HARNESS_WIKI"])
+            ?? nonEmpty(environment["IME_HARNESS_WIKI"]))?.lowercased()
         let enableWiki: Bool
         if let wikiEnv {
             enableWiki = (wikiEnv == "1" || wikiEnv == "true" || wikiEnv == "yes")
