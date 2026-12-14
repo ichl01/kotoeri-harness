@@ -42,6 +42,42 @@ struct Phase3Tests {
         #expect(event?.after == "テスト単語壱")
     }
 
+    @Test("RomajiConverter converts common Japanese romaji patterns")
+    func romajiConverterPatterns() {
+        #expect(RomajiConverter.toHiragana("souhousai") == "そうほうさい")
+        #expect(RomajiConverter.toHiragana("tsukubadaigaku") == "つくばだいがく")
+        #expect(RomajiConverter.toHiragana("kottoeri") == "こっとえり")
+        #expect(RomajiConverter.toHiragana("anthigurabithi") == "あんてぃぐらびてぃ")
+        #expect(RomajiConverter.toHiragana("nyuuryoku") == "にゅうりょく")
+        #expect(RomajiConverter.toHiragana("n'a") == "んあ")
+        #expect(RomajiConverter.toHiragana("chotto") == "ちょっと")
+        #expect(RomajiConverter.toHiragana("kyu-") == "きゅー")
+        #expect(RomajiConverter.toHiragana("incomplete_k") == nil)
+        #expect(RomajiConverter.toHiragana("") == nil)
+    }
+
+    @Test("RetypeDetector infers hiragana reading from romaji keystrokes")
+    func retypeDetectorInfersRomajiReading() {
+        let detector = RetypeDetector()
+        let t0 = Date(timeIntervalSince1970: 1_500)
+
+        #expect(detector.recordSnapshot("今日は", at: t0) == nil)
+        #expect(detector.recordSnapshot("今日はて水中", at: t0.addingTimeInterval(0.5)) == nil)
+        detector.recordBackspace(at: t0.addingTimeInterval(1.0))
+        #expect(detector.recordSnapshot("今日は", at: t0.addingTimeInterval(1.5)) == nil)
+
+        for ch in "tesuichix" {
+            detector.recordTypedCharacter(ch, at: t0.addingTimeInterval(1.8))
+        }
+        // Simulate backspace fixing typo 'x'
+        detector.recordBackspace(at: t0.addingTimeInterval(1.9))
+
+        let event = detector.recordSnapshot("今日はテスト単語壱", at: t0.addingTimeInterval(2.5))
+        #expect(event?.before == "て水中")
+        #expect(event?.after == "テスト単語壱")
+        #expect(event?.inferredReading == "てすいち")
+    }
+
     @Test("RetypeDetector ignores deletions after timeout or identical retypes")
     func retypeDetectorTimeoutsAndSameText() {
         let detector = RetypeDetector()

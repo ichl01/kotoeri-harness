@@ -193,11 +193,28 @@ public final class DaemonRunner: @unchecked Sendable {
             let lock = dbLock
             let observer = RetypeObserver { retype in
                 lock.lock()
-                _ = try? db.recordEventIfNew(
-                    sourceKind: .retype,
-                    rawText: "\(retype.after)（訂正元: \(retype.before)）",
-                    processed: false
-                )
+                if let reading = retype.inferredReading,
+                   let validReading = try? CSVGenerator.validateReading(reading),
+                   let validSurface = try? CSVGenerator.validateSurface(retype.after) {
+                    let expiry = HarnessDatabase.isoTimestamp(Date().addingTimeInterval(14 * 86_400))
+                    _ = try? db.upsertEntry(
+                        reading: validReading,
+                        surface: validSurface,
+                        pos: .commonNoun,
+                        route: .specialty,
+                        status: .trial,
+                        confidence: 0.88,
+                        expiresAt: expiry,
+                        sourceKind: .retype,
+                        sourceDetail: "retyped from \(retype.before)"
+                    )
+                } else {
+                    _ = try? db.recordEventIfNew(
+                        sourceKind: .retype,
+                        rawText: "\(retype.after)（訂正元: \(retype.before)）",
+                        processed: false
+                    )
+                }
                 lock.unlock()
             }
             if observer.start() {

@@ -6,11 +6,13 @@ import ApplicationServices
 public struct RetypeEvent: Codable, Equatable, Sendable {
     public let before: String
     public let after: String
+    public let inferredReading: String?
     public let timestamp: Date
 
-    public init(before: String, after: String, timestamp: Date) {
+    public init(before: String, after: String, inferredReading: String? = nil, timestamp: Date) {
         self.before = before
         self.after = after
+        self.inferredReading = inferredReading
         self.timestamp = timestamp
     }
 }
@@ -20,16 +22,40 @@ public final class RetypeDetector: @unchecked Sendable {
     private var previousSnapshot: String = ""
     private var lastCommitted: (text: String, at: Date)?
     private var pendingBefore: (text: String, at: Date)?
+    private var romajiBuffer: String = ""
 
     public init() {}
+
+    public func recordTypedCharacter(_ ch: Character, at timestamp: Date = Date()) {
+        lock.lock()
+        defer { lock.unlock() }
+
+        guard let pending = pendingBefore else { return }
+        if timestamp.timeIntervalSince(pending.at) > 15.0 {
+            pendingBefore = nil
+            romajiBuffer = ""
+            return
+        }
+        guard romajiBuffer.count < 64 else { return }
+        let lower = Character(ch.lowercased())
+        if (lower >= "a" && lower <= "z") || lower == "-" || lower == "'" {
+            romajiBuffer.append(lower)
+        }
+    }
 
     public func recordBackspace(at timestamp: Date = Date()) {
         lock.lock()
         defer { lock.unlock() }
 
+        if pendingBefore != nil && !romajiBuffer.isEmpty {
+            romajiBuffer.removeLast()
+            return
+        }
+
         guard let committed = lastCommitted else { return }
         if timestamp.timeIntervalSince(committed.at) <= 5.0 {
             pendingBefore = (committed.text, timestamp)
+            romajiBuffer = ""
         }
     }
 
@@ -44,14 +70,22 @@ public final class RetypeDetector: @unchecked Sendable {
         if let pending = pendingBefore {
             if timestamp.timeIntervalSince(pending.at) > 15.0 {
                 pendingBefore = nil
+                romajiBuffer = ""
             } else if surroundingText.count > prev.count,
                       let appended = extractAppendedTail(previous: prev, current: surroundingText),
                       appended.count >= 2 && appended.count <= 24,
                       appended != pending.text,
                       ClipboardFilter.shouldAccept(appended) != nil {
+                let reading = RomajiConverter.toHiragana(romajiBuffer)
                 pendingBefore = nil
+                romajiBuffer = ""
                 lastCommitted = (appended, timestamp)
-                return RetypeEvent(before: pending.text, after: appended, timestamp: timestamp)
+                return RetypeEvent(
+                    before: pending.text,
+                    after: appended,
+                    inferredReading: reading,
+                    timestamp: timestamp
+                )
             }
         }
 
@@ -66,6 +100,7 @@ public final class RetypeDetector: @unchecked Sendable {
                   timestamp.timeIntervalSince(committed.at) <= 5.0 {
             // Snapshot shrank shortly after commit -> treat as deletion even if backspace wasn't seen yet
             pendingBefore = (committed.text, timestamp)
+            romajiBuffer = ""
             lastCommitted = nil
         }
 
@@ -119,8 +154,7 @@ public final class RetypeObserver: @unchecked Sendable {
             callback: { _, type, event, refcon -> Unmanaged<CGEvent>? in
                 if type == .keyDown, let refcon {
                     let observer = Unmanaged<RetypeObserver>.fromOpaque(refcon).takeUnretainedValue()
-                    let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-                    observer.handleKeyDown(keyCode: keyCode)
+                    observer.handleKeyDown(event: event)
                 }
                 return Unmanaged.passUnretained(event)
             },
@@ -174,11 +208,20 @@ public final class RetypeObserver: @unchecked Sendable {
     }
 
     #if os(macOS)
-    private func handleKeyDown(keyCode: Int64) {
+    private func handleKeyDown(event: CGEvent) {
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         // Backspace (51), Return (36), Space (49)
         if keyCode == 51 {
             detector.recordBackspace()
+        } else if !event.flags.contains(.maskCommand) && !event.flags.contains(.maskControl) {
+            var length = 0
+            var chars = [UniChar](repeating: 0, count: 4)
+            event.keyboardGetUnicodeString(maxStringLength: 4, actualStringLength: &length, unicodeString: &chars)
+            if length == 1, let scalar = UnicodeScalar(chars[0]) {
+                detector.recordTypedCharacter(Character(scalar))
+            }
         }
+
         guard keyCode == 51 || keyCode == 36 || keyCode == 49 else {
             return
         }
