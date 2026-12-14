@@ -1,0 +1,379 @@
+import Foundation
+
+public struct CLIOutput: Equatable, Sendable {
+    public let exitCode: Int32
+    public let stdout: String
+    public let stderr: String
+
+    public init(exitCode: Int32, stdout: String = "", stderr: String = "") {
+        self.exitCode = exitCode
+        self.stdout = stdout
+        self.stderr = stderr
+    }
+}
+
+public final class CLIApp {
+    public static let version = "0.1.0"
+
+    private let database: HarnessDatabase
+    private let backend: DictionarySyncBackend
+    private let prewarmer: DictionaryPrewarmer
+    private let config: HarnessConfig
+    private let transport: HTTPTransport
+    private let stdinProvider: () -> String
+
+    public init(
+        database: HarnessDatabase,
+        backend: DictionarySyncBackend,
+        prewarmer: DictionaryPrewarmer = MecabraPrewarmer(),
+        config: HarnessConfig,
+        transport: HTTPTransport = URLSessionHTTPTransport(),
+        stdinProvider: @escaping () -> String = {
+            let data = FileHandle.standardInput.readDataToEndOfFile()
+            return String(data: data, encoding: .utf8) ?? ""
+        }
+    ) {
+        self.database = database
+        self.backend = backend
+        self.prewarmer = prewarmer
+        self.config = config
+        self.transport = transport
+        self.stdinProvider = stdinProvider
+    }
+
+    public func run(arguments: [String]) -> CLIOutput {
+        let args = Array(arguments.dropFirst())
+        guard let subcommand = args.first else {
+            return CLIOutput(exitCode: 0, stdout: Self.helpText())
+        }
+        let rest = Array(args.dropFirst())
+
+        do {
+            switch subcommand {
+            case "--help", "-h", "help":
+                return CLIOutput(exitCode: 0, stdout: Self.helpText())
+            case "--version", "-v", "version":
+                return CLIOutput(exitCode: 0, stdout: "ime-harness \(Self.version)\n")
+            case "add":
+                return try handleAdd(rest)
+            case "list":
+                return try handleList(rest)
+            case "approve":
+                return try handleApprove(rest)
+            case "remove":
+                return try handleRemove(rest)
+            case "ingest":
+                return try handleIngest(rest)
+            case "sync":
+                return try handleSync(rest)
+            case "status":
+                return try handleStatus()
+            case "doctor":
+                return handleDoctor()
+            case "uninstall":
+                return try handleUninstall()
+            default:
+                return CLIOutput(
+                    exitCode: 1,
+                    stderr: "Unknown command: \(subcommand)\n\n\(Self.helpText())"
+                )
+            }
+        } catch {
+            return CLIOutput(exitCode: 1, stderr: "Error: \(error.localizedDescription)\n")
+        }
+    }
+
+    private func handleAdd(_ args: [String]) throws -> CLIOutput {
+        var positional: [String] = []
+        var pos: PartOfSpeech = .commonNoun
+        var noSync = false
+
+        var i = 0
+        while i < args.count {
+            let arg = args[i]
+            if arg == "--pos" {
+                i += 1
+                guard i < args.count else {
+                    return CLIOutput(exitCode: 1, stderr: "Missing value for --pos\n")
+                }
+                pos = PartOfSpeech.normalize(args[i])
+            } else if arg == "--no-sync" {
+                noSync = true
+            } else if arg.hasPrefix("-") {
+                return CLIOutput(exitCode: 1, stderr: "Unknown option: \(arg)\n")
+            } else {
+                positional.append(arg)
+            }
+            i += 1
+        }
+
+        guard positional.count >= 2 else {
+            return CLIOutput(
+                exitCode: 1,
+                stderr: "Usage: ime-harness add <reading> <surface> [--pos 普通名詞] [--no-sync]\n"
+            )
+        }
+
+        let reading = try CSVGenerator.validateReading(positional[0])
+        let surface = try CSVGenerator.validateSurface(positional[1])
+        let entry = try database.upsertEntry(
+            reading: reading,
+            surface: surface,
+            pos: pos,
+            route: .specialty,
+            status: .approved,
+            sourceKind: .manual
+        )
+
+        var lines = ["Added [\(entry.id)] \(entry.reading) -> \(entry.surface) (\(entry.pos.rawValue)) [\(entry.status.rawValue)]"]
+        if !noSync {
+            let orchestrator = SyncOrchestrator(database: database, backend: backend, prewarmer: prewarmer)
+            let result = try orchestrator.syncSpecialty(dryRun: false, restartIME: true)
+            lines.append(result.message)
+        }
+        return CLIOutput(exitCode: 0, stdout: lines.joined(separator: "\n") + "\n")
+    }
+
+    private func handleList(_ args: [String]) throws -> CLIOutput {
+        var statusFilter: EntryStatus?
+        var asJSON = false
+
+        var i = 0
+        while i < args.count {
+            let arg = args[i]
+            if arg == "--status" {
+                i += 1
+                guard i < args.count else {
+                    return CLIOutput(exitCode: 1, stderr: "Missing value for --status\n")
+                }
+                let raw = args[i].lowercased()
+                if raw != "all" {
+                    guard let parsed = EntryStatus(rawValue: raw) else {
+                        return CLIOutput(exitCode: 1, stderr: "Invalid status: \(args[i])\n")
+                    }
+                    statusFilter = parsed
+                }
+            } else if arg == "--json" {
+                asJSON = true
+            } else {
+                return CLIOutput(exitCode: 1, stderr: "Unknown option: \(arg)\n")
+            }
+            i += 1
+        }
+
+        let entries = try database.listEntries(status: statusFilter, route: .specialty)
+        if asJSON {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(entries)
+            let jsonText = String(data: data, encoding: .utf8) ?? "[]"
+            return CLIOutput(exitCode: 0, stdout: jsonText + "\n")
+        }
+
+        if entries.isEmpty {
+            return CLIOutput(exitCode: 0, stdout: "(no entries)\n")
+        }
+
+        let lines = entries.map { entry in
+            "[\(entry.id)] \(entry.status.rawValue) | \(entry.reading) -> \(entry.surface) (\(entry.pos.rawValue)) hits=\(entry.hitCount)"
+        }
+        return CLIOutput(exitCode: 0, stdout: lines.joined(separator: "\n") + "\n")
+    }
+
+    private func handleApprove(_ args: [String]) throws -> CLIOutput {
+        guard let target = args.first else {
+            return CLIOutput(exitCode: 1, stderr: "Usage: ime-harness approve <id|--all>\n")
+        }
+        if target == "--all" {
+            let count = try database.approveAllPending()
+            return CLIOutput(exitCode: 0, stdout: "Approved \(count) pending entries.\n")
+        }
+        guard let id = Int64(target) else {
+            return CLIOutput(exitCode: 1, stderr: "Invalid entry id: \(target)\n")
+        }
+        let updated = try database.approveEntry(id: id)
+        return CLIOutput(exitCode: 0, stdout: "Approved [\(updated.id)] \(updated.reading) -> \(updated.surface)\n")
+    }
+
+    private func handleRemove(_ args: [String]) throws -> CLIOutput {
+        var idArg: String?
+        var shouldSync = false
+        for arg in args {
+            if arg == "--sync" {
+                shouldSync = true
+            } else if idArg == nil && !arg.hasPrefix("-") {
+                idArg = arg
+            } else {
+                return CLIOutput(exitCode: 1, stderr: "Unknown option: \(arg)\n")
+            }
+        }
+        guard let idStr = idArg, let id = Int64(idStr) else {
+            return CLIOutput(exitCode: 1, stderr: "Usage: ime-harness remove <id> [--sync]\n")
+        }
+
+        try database.removeEntry(id: id)
+        var lines = ["Removed entry \(id)."]
+        if shouldSync {
+            let orchestrator = SyncOrchestrator(database: database, backend: backend, prewarmer: prewarmer)
+            let result = try orchestrator.syncSpecialty(dryRun: false, restartIME: true)
+            lines.append(result.message)
+        }
+        return CLIOutput(exitCode: 0, stdout: lines.joined(separator: "\n") + "\n")
+    }
+
+    private func handleIngest(_ args: [String]) throws -> CLIOutput {
+        var inputTarget: String?
+        var providerOverride: LLMProvider?
+        var autoApprove = false
+
+        var i = 0
+        while i < args.count {
+            let arg = args[i]
+            if arg == "--provider" {
+                i += 1
+                guard i < args.count, let parsed = LLMProvider(rawValue: args[i].lowercased()) else {
+                    return CLIOutput(exitCode: 1, stderr: "Invalid --provider (expected ollama, openai, or anthropic)\n")
+                }
+                providerOverride = parsed
+            } else if arg == "--auto-approve" {
+                autoApprove = true
+            } else if inputTarget == nil {
+                inputTarget = arg
+            } else {
+                return CLIOutput(exitCode: 1, stderr: "Unexpected argument: \(arg)\n")
+            }
+            i += 1
+        }
+
+        guard let target = inputTarget else {
+            return CLIOutput(
+                exitCode: 1,
+                stderr: "Usage: ime-harness ingest <file|-> [--provider ollama|openai|anthropic] [--auto-approve]\n"
+            )
+        }
+
+        let rawText: String
+        let sourceDetail: String
+        if target == "-" {
+            rawText = stdinProvider()
+            sourceDetail = "stdin"
+        } else {
+            rawText = try String(contentsOfFile: target, encoding: .utf8)
+            sourceDetail = target
+        }
+
+        let eventResult = try database.recordEventIfNew(sourceKind: .file, rawText: rawText, processed: false)
+        if !eventResult.inserted {
+            return CLIOutput(exitCode: 0, stdout: "Skipped duplicate input (already ingested).\n")
+        }
+
+        let extractor = TermExtractor(config: config, transport: transport)
+        let candidates = try extractor.extract(from: rawText, providerOverride: providerOverride)
+
+        var addedCount = 0
+        var skippedCount = 0
+        for candidate in candidates {
+            do {
+                let validReading = try CSVGenerator.validateReading(candidate.reading)
+                let validSurface = try CSVGenerator.validateSurface(candidate.surface)
+                let pos = PartOfSpeech.normalize(candidate.pos)
+                _ = try database.upsertEntry(
+                    reading: validReading,
+                    surface: validSurface,
+                    pos: pos,
+                    route: .specialty,
+                    status: autoApprove ? .approved : .pending,
+                    confidence: candidate.confidence,
+                    sourceKind: .file,
+                    sourceDetail: sourceDetail
+                )
+                addedCount += 1
+            } catch {
+                skippedCount += 1
+            }
+        }
+        try database.markEventProcessed(hash: eventResult.hash)
+
+        return CLIOutput(
+            exitCode: 0,
+            stdout: "Ingested \(addedCount) candidates (\(skippedCount) skipped) as \(autoApprove ? "approved" : "pending").\n"
+        )
+    }
+
+    private func handleSync(_ args: [String]) throws -> CLIOutput {
+        var dryRun = false
+        var restartIME = true
+        var prewarm = false
+        for arg in args {
+            switch arg {
+            case "--dry-run":
+                dryRun = true
+            case "--no-restart":
+                restartIME = false
+            case "--prewarm":
+                prewarm = true
+            default:
+                return CLIOutput(exitCode: 1, stderr: "Unknown option: \(arg)\n")
+            }
+        }
+
+        let orchestrator = SyncOrchestrator(database: database, backend: backend, prewarmer: prewarmer)
+        let result = try orchestrator.syncSpecialty(dryRun: dryRun, restartIME: restartIME, prewarm: prewarm)
+
+        var lines = [result.message]
+        if let prewarmResult = result.prewarmResult {
+            lines.append(prewarmResult.message)
+        }
+        if let preview = result.csvPreview, !preview.isEmpty {
+            lines.append("--- CSV Preview ---")
+            lines.append(preview.trimmingCharacters(in: .newlines))
+        }
+        return CLIOutput(exitCode: 0, stdout: lines.joined(separator: "\n") + "\n")
+    }
+
+    private func handleStatus() throws -> CLIOutput {
+        let counts = try database.countsByStatus()
+        let latestSync = try database.latestSyncHistory()
+        var lines = [
+            "Database: \(config.databasePath)",
+            "Provider: \(config.provider.rawValue) (\(config.model))",
+            "Entries: pending=\(counts[.pending] ?? 0), approved=\(counts[.approved] ?? 0), synced=\(counts[.synced] ?? 0), rejected=\(counts[.rejected] ?? 0)"
+        ]
+        if let latestSync {
+            lines.append("Last sync: \(latestSync.createdAt) success=\(latestSync.success) entries=\(latestSync.entryCount) (\(latestSync.message))")
+        } else {
+            lines.append("Last sync: never")
+        }
+        return CLIOutput(exitCode: 0, stdout: lines.joined(separator: "\n") + "\n")
+    }
+
+    private func handleDoctor() -> CLIOutput {
+        let report = backend.diagnose()
+        let lines = report.checks.map { check in
+            "[\(check.passed ? "OK" : "NG")] \(check.name): \(check.detail)"
+        }
+        return CLIOutput(exitCode: report.allPassed ? 0 : 1, stdout: lines.joined(separator: "\n") + "\n")
+    }
+
+    private func handleUninstall() throws -> CLIOutput {
+        let message = try backend.uninstall()
+        return CLIOutput(exitCode: 0, stdout: message + "\n")
+    }
+
+    public static func helpText() -> String {
+        """
+        ime-harness \(version) - macOS Japanese IME dictionary harness
+
+        Usage:
+          ime-harness add <reading> <surface> [--pos 普通名詞] [--no-sync]
+          ime-harness list [--status pending|approved|synced|all] [--json]
+          ime-harness approve <id|--all>
+          ime-harness remove <id> [--sync]
+          ime-harness ingest <file|-> [--provider ollama|openai|anthropic] [--auto-approve]
+          ime-harness sync [--dry-run] [--no-restart] [--prewarm]
+          ime-harness status
+          ime-harness doctor
+          ime-harness uninstall
+        """
+    }
+}
