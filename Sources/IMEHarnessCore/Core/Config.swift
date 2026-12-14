@@ -18,6 +18,7 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
     public var geminiAPIKey: String?
     public var openAIAPIKey: String?
     public var anthropicAPIKey: String?
+    public var enableWikipediaLookup: Bool
 
     public init(
         databasePath: String,
@@ -26,7 +27,8 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
         ollamaBaseURL: String,
         geminiAPIKey: String? = nil,
         openAIAPIKey: String? = nil,
-        anthropicAPIKey: String? = nil
+        anthropicAPIKey: String? = nil,
+        enableWikipediaLookup: Bool = false
     ) {
         self.databasePath = databasePath
         self.provider = provider
@@ -35,6 +37,7 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
         self.geminiAPIKey = geminiAPIKey
         self.openAIAPIKey = openAIAPIKey
         self.anthropicAPIKey = anthropicAPIKey
+        self.enableWikipediaLookup = enableWikipediaLookup
     }
 
     public static func defaultDatabasePath() -> String {
@@ -103,6 +106,14 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
         let anthropicKey = nonEmpty(environment["ANTHROPIC_API_KEY"])
             ?? nonEmpty(fileConfig?.anthropicAPIKey)
 
+        let wikiEnv = nonEmpty(environment["IME_HARNESS_WIKI"])?.lowercased()
+        let enableWiki: Bool
+        if let wikiEnv {
+            enableWiki = (wikiEnv == "1" || wikiEnv == "true" || wikiEnv == "yes")
+        } else {
+            enableWiki = fileConfig?.enableWikipediaLookup ?? false
+        }
+
         return HarnessConfig(
             databasePath: expandTilde(dbPath),
             provider: provider,
@@ -110,7 +121,8 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
             ollamaBaseURL: ollamaURL,
             geminiAPIKey: geminiKey,
             openAIAPIKey: openAIKey,
-            anthropicAPIKey: anthropicKey
+            anthropicAPIKey: anthropicKey,
+            enableWikipediaLookup: enableWiki
         )
     }
 
@@ -135,4 +147,5 @@ private struct PartialFileConfig: Codable {
     let geminiAPIKey: String?
     let openAIAPIKey: String?
     let anthropicAPIKey: String?
+    let enableWikipediaLookup: Bool?
 }

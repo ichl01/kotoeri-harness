@@ -52,6 +52,7 @@ public final class DaemonBatchProcessor: @unchecked Sendable {
     public func runOnce(
         providerOverride: LLMProvider? = nil,
         prewarm: Bool = false,
+        enableWiki: Bool? = nil,
         ttlDays: Int = 14
     ) throws -> DaemonBatchResult {
         lock.lock()
@@ -62,7 +63,12 @@ public final class DaemonBatchProcessor: @unchecked Sendable {
         if !events.isEmpty {
             let combinedText = events.map(\.rawText).joined(separator: "\n\n")
             let extractor = TermExtractor(config: config, transport: transport)
-            let candidates = try extractor.extract(from: combinedText, providerOverride: providerOverride)
+            let candidates = try extractor.extract(
+                from: combinedText,
+                providerOverride: providerOverride,
+                enableWikiOverride: enableWiki,
+                database: database
+            )
 
             let trialExpiry = HarnessDatabase.isoTimestamp(Date().addingTimeInterval(TimeInterval(ttlDays) * 86_400))
 
@@ -129,6 +135,7 @@ public final class DaemonRunner: @unchecked Sendable {
     private let intervalSeconds: TimeInterval
     private let enableClipboard: Bool
     private let prewarm: Bool
+    private let enableWiki: Bool?
     private let dbLock = NSRecursiveLock()
     private let stopLock = NSLock()
     private var shouldStop = false
@@ -143,7 +150,8 @@ public final class DaemonRunner: @unchecked Sendable {
         port: Int = 48123,
         intervalSeconds: TimeInterval = 300,
         enableClipboard: Bool = true,
-        prewarm: Bool = false
+        prewarm: Bool = false,
+        enableWiki: Bool? = nil
     ) {
         self.database = database
         self.backend = backend
@@ -155,6 +163,7 @@ public final class DaemonRunner: @unchecked Sendable {
         self.intervalSeconds = intervalSeconds
         self.enableClipboard = enableClipboard
         self.prewarm = prewarm
+        self.enableWiki = enableWiki
     }
 
     public func runForever() throws {
@@ -191,7 +200,7 @@ public final class DaemonRunner: @unchecked Sendable {
         }
 
         while !isStopped {
-            _ = try? processor.runOnce(prewarm: prewarm)
+            _ = try? processor.runOnce(prewarm: prewarm, enableWiki: enableWiki)
             let sleepChunk: TimeInterval = 1.0
             var elapsed: TimeInterval = 0
             while elapsed < intervalSeconds && !isStopped {

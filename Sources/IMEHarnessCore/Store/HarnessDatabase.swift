@@ -94,6 +94,14 @@ public final class HarnessDatabase {
             created_at TEXT NOT NULL
         );
         """)
+
+        try execute("""
+        CREATE TABLE IF NOT EXISTS wiki_cache (
+            surface TEXT PRIMARY KEY,
+            reading TEXT,
+            checked_at TEXT NOT NULL
+        );
+        """)
     }
 
     @discardableResult
@@ -417,6 +425,35 @@ public final class HarnessDatabase {
         for (index, id) in ids.enumerated() {
             sqlite3_bind_int64(stmt, Int32(index + 1), id)
         }
+        try stepDone(stmt)
+    }
+
+    public func lookupWikiCache(surface: String) throws -> (cached: Bool, reading: String?) {
+        let sql = "SELECT reading FROM wiki_cache WHERE surface = ? LIMIT 1;"
+        let stmt = try prepare(sql)
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, surface)
+        if sqlite3_step(stmt) == SQLITE_ROW {
+            let reading = sqlite3_column_type(stmt, 0) == SQLITE_NULL ? nil : columnText(stmt, 0)
+            return (true, reading)
+        }
+        return (false, nil)
+    }
+
+    public func saveWikiCache(surface: String, reading: String?) throws {
+        let now = Self.isoTimestamp()
+        let sql = """
+        INSERT INTO wiki_cache (surface, reading, checked_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(surface) DO UPDATE SET
+            reading = excluded.reading,
+            checked_at = excluded.checked_at;
+        """
+        let stmt = try prepare(sql)
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, surface)
+        bindOptionalText(stmt, 2, reading)
+        bindText(stmt, 3, now)
         try stepDone(stmt)
     }
 

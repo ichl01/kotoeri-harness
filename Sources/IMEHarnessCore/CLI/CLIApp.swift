@@ -233,6 +233,7 @@ public final class CLIApp {
         var providerOverride: LLMProvider?
         var autoApprove = false
         var autoTrial = false
+        var enableWiki: Bool?
 
         var i = 0
         while i < args.count {
@@ -247,6 +248,8 @@ public final class CLIApp {
                 autoApprove = true
             } else if arg == "--auto-trial" {
                 autoTrial = true
+            } else if arg == "--wiki" {
+                enableWiki = true
             } else if inputTarget == nil {
                 inputTarget = arg
             } else {
@@ -278,7 +281,12 @@ public final class CLIApp {
         }
 
         let extractor = TermExtractor(config: config, transport: transport)
-        let candidates = try extractor.extract(from: rawText, providerOverride: providerOverride)
+        let candidates = try extractor.extract(
+            from: rawText,
+            providerOverride: providerOverride,
+            enableWikiOverride: enableWiki,
+            database: database
+        )
 
         var addedCount = 0
         var skippedCount = 0
@@ -407,6 +415,7 @@ public final class CLIApp {
         var intervalSeconds: TimeInterval = 300
         var enableClipboard = true
         var prewarm = false
+        var enableWiki: Bool?
         var once = false
 
         var i = 0
@@ -429,6 +438,8 @@ public final class CLIApp {
                 enableClipboard = false
             case "--prewarm":
                 prewarm = true
+            case "--wiki":
+                enableWiki = true
             case "--once":
                 once = true
             default:
@@ -446,7 +457,7 @@ public final class CLIApp {
                 config: config,
                 transport: transport
             )
-            let res = try processor.runOnce(prewarm: prewarm)
+            let res = try processor.runOnce(prewarm: prewarm, enableWiki: enableWiki)
             return CLIOutput(
                 exitCode: 0,
                 stdout: "Daemon batch complete: events=\(res.processedEvents), added=\(res.addedCandidates), promoted=\(res.promotedTrials), rejected=\(res.rejectedTrials), synced=\(res.synced)\n"
@@ -463,7 +474,8 @@ public final class CLIApp {
             port: port,
             intervalSeconds: intervalSeconds,
             enableClipboard: enableClipboard,
-            prewarm: prewarm
+            prewarm: prewarm,
+            enableWiki: enableWiki
         )
         try runner.runForever()
         return CLIOutput(exitCode: 0, stdout: "Daemon stopped.\n")
@@ -515,10 +527,10 @@ public final class CLIApp {
           ime-harness list [--status pending|trial|approved|synced|rejected|all] [--json]
           ime-harness approve <id|--all>
           ime-harness remove <id> [--sync]
-          ime-harness ingest <file|-> [--provider auto|rule|gemini|ollama|openai|anthropic|apple] [--auto-approve|--auto-trial]
+          ime-harness ingest <file|-> [--provider auto|rule|gemini|ollama|openai|anthropic|apple] [--auto-approve|--auto-trial] [--wiki]
           ime-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]
           ime-harness reconcile [--ttl-days 14] [--sync]
-          ime-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--prewarm] [--once]
+          ime-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--prewarm] [--wiki] [--once]
           ime-harness status
           ime-harness doctor
           ime-harness uninstall

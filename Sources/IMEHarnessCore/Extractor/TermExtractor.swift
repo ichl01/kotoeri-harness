@@ -94,7 +94,9 @@ public final class TermExtractor {
     public func extract(
         from text: String,
         providerOverride: LLMProvider? = nil,
-        modelOverride: String? = nil
+        modelOverride: String? = nil,
+        enableWikiOverride: Bool? = nil,
+        database: HarnessDatabase? = nil
     ) throws -> [ExtractedCandidate] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -107,15 +109,16 @@ public final class TermExtractor {
             : config.model)
 
         let ruleExtractor = RuleBasedExtractor()
+        var baseCandidates: [ExtractedCandidate]
 
         switch provider {
         case .rule:
-            return ruleExtractor.extract(from: trimmed)
+            baseCandidates = ruleExtractor.extract(from: trimmed)
 
         case .apple:
             let ruleCandidates = ruleExtractor.extract(from: trimmed)
             let appleCandidates = try AppleFoundationExtractor().extract(from: trimmed)
-            return Self.mergeCandidates(ruleCandidates, appleCandidates)
+            baseCandidates = Self.mergeCandidates(ruleCandidates, appleCandidates)
 
         case .auto:
             let ruleCandidates = ruleExtractor.extract(from: trimmed)
@@ -123,14 +126,30 @@ public final class TermExtractor {
             if let fallbackProvider = configuredExternalProvider() {
                 let llmModel = HarnessConfig.defaultModel(for: fallbackProvider)
                 if let llmCandidates = try? extractViaHTTP(provider: fallbackProvider, model: llmModel, text: trimmed) {
-                    return Self.mergeCandidates(ruleCandidates, llmCandidates)
+                    baseCandidates = Self.mergeCandidates(ruleCandidates, llmCandidates)
+                } else {
+                    baseCandidates = ruleCandidates
                 }
+            } else {
+                baseCandidates = ruleCandidates
             }
-            return ruleCandidates
 
         case .gemini, .ollama, .openai, .anthropic:
-            return try extractViaHTTP(provider: provider, model: model, text: trimmed)
+            baseCandidates = try extractViaHTTP(provider: provider, model: model, text: trimmed)
         }
+
+        let useWiki = enableWikiOverride ?? config.enableWikipediaLookup
+        if useWiki {
+            let knownSurfaces = Set(baseCandidates.map { $0.surface.trimmingCharacters(in: .whitespacesAndNewlines) })
+            let resolver = WikipediaReadingResolver()
+            let queryTerms = resolver.extractQueryTerms(from: trimmed, excluding: knownSurfaces)
+            if !queryTerms.isEmpty {
+                let wikiCandidates = resolver.resolve(terms: queryTerms, database: database, transport: transport)
+                baseCandidates = Self.mergeCandidates(baseCandidates, wikiCandidates)
+            }
+        }
+
+        return baseCandidates
     }
 
     private func configuredExternalProvider() -> LLMProvider? {
