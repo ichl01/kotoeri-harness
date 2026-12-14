@@ -1,6 +1,9 @@
 import Foundation
 
 public enum LLMProvider: String, Codable, CaseIterable, Sendable {
+    case auto
+    case rule
+    case apple
     case ollama
     case openai
     case anthropic
@@ -46,6 +49,12 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
 
     public static func defaultModel(for provider: LLMProvider) -> String {
         switch provider {
+        case .auto:
+            return "auto"
+        case .rule:
+            return "rule-based"
+        case .apple:
+            return "apple-foundation-models"
         case .ollama:
             return "qwen2.5:7b"
         case .openai:
@@ -70,8 +79,8 @@ public struct HarnessConfig: Codable, Equatable, Sendable {
 
         let providerRaw = nonEmpty(environment["IME_HARNESS_PROVIDER"])
             ?? nonEmpty(fileConfig?.provider)
-            ?? LLMProvider.ollama.rawValue
-        let provider = LLMProvider(rawValue: providerRaw.lowercased()) ?? .ollama
+            ?? LLMProvider.auto.rawValue
+        let provider = LLMProvider(rawValue: providerRaw.lowercased()) ?? .auto
 
         let model = nonEmpty(environment["IME_HARNESS_MODEL"])
             ?? nonEmpty(fileConfig?.model)

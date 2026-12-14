@@ -232,7 +232,7 @@ public final class CLIApp {
             if arg == "--provider" {
                 i += 1
                 guard i < args.count, let parsed = LLMProvider(rawValue: args[i].lowercased()) else {
-                    return CLIOutput(exitCode: 1, stderr: "Invalid --provider (expected ollama, openai, or anthropic)\n")
+                    return CLIOutput(exitCode: 1, stderr: "Invalid --provider (expected auto, rule, apple, ollama, openai, or anthropic)\n")
                 }
                 providerOverride = parsed
             } else if arg == "--auto-approve" {
@@ -385,7 +385,7 @@ public final class CLIApp {
           ime-harness list [--status pending|approved|synced|all] [--json]
           ime-harness approve <id|--all>
           ime-harness remove <id> [--sync]
-          ime-harness ingest <file|-> [--provider ollama|openai|anthropic] [--auto-approve]
+          ime-harness ingest <file|-> [--provider auto|rule|apple|ollama|openai|anthropic] [--auto-approve]
           ime-harness sync [--dry-run] [--no-restart] [--prewarm] [--prewarm-all]
           ime-harness status
           ime-harness doctor

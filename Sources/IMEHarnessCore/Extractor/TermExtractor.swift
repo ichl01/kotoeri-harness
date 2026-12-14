@@ -19,6 +19,7 @@ public protocol HTTPTransport: Sendable {
 
 public enum ExtractorError: Error, LocalizedError, Equatable {
     case emptyInput
+    case providerUnavailable(String)
     case missingAPIKey(String)
     case invalidEndpointURL(String)
     case httpError(Int, String)
@@ -28,6 +29,8 @@ public enum ExtractorError: Error, LocalizedError, Equatable {
         switch self {
         case .emptyInput:
             return "Input text is empty."
+        case .providerUnavailable(let detail):
+            return detail
         case .missingAPIKey(let envName):
             return "Missing API key. Set \(envName) or configure config.json."
         case .invalidEndpointURL(let url):
@@ -103,7 +106,40 @@ public final class TermExtractor {
             ? HarnessConfig.defaultModel(for: provider)
             : config.model)
 
-        let request = try buildRequest(provider: provider, model: model, text: trimmed)
+        let ruleExtractor = RuleBasedExtractor()
+
+        switch provider {
+        case .rule:
+            return ruleExtractor.extract(from: trimmed)
+
+        case .apple:
+            let ruleCandidates = ruleExtractor.extract(from: trimmed)
+            let appleCandidates = try AppleFoundationExtractor().extract(from: trimmed)
+            return Self.mergeCandidates(ruleCandidates, appleCandidates)
+
+        case .auto:
+            let ruleCandidates = ruleExtractor.extract(from: trimmed)
+            if AppleFoundationExtractor.isAvailable() {
+                if let appleCandidates = try? AppleFoundationExtractor().extract(from: trimmed) {
+                    return Self.mergeCandidates(ruleCandidates, appleCandidates)
+                }
+                return ruleCandidates
+            }
+            if ruleCandidates.isEmpty {
+                let ollamaModel = HarnessConfig.defaultModel(for: .ollama)
+                if let llmCandidates = try? extractViaHTTP(provider: .ollama, model: ollamaModel, text: trimmed) {
+                    return llmCandidates
+                }
+            }
+            return ruleCandidates
+
+        case .ollama, .openai, .anthropic:
+            return try extractViaHTTP(provider: provider, model: model, text: trimmed)
+        }
+    }
+
+    private func extractViaHTTP(provider: LLMProvider, model: String, text: String) throws -> [ExtractedCandidate] {
+        let request = try buildRequest(provider: provider, model: model, text: text)
         let response = try transport.send(request)
 
         guard (200..<300).contains(response.statusCode) else {
@@ -115,11 +151,25 @@ public final class TermExtractor {
         return try Self.parseCandidatesJSON(from: contentText)
     }
 
+    private static func mergeCandidates(_ primary: [ExtractedCandidate], _ secondary: [ExtractedCandidate]) -> [ExtractedCandidate] {
+        var result: [ExtractedCandidate] = []
+        var seen = Set<String>()
+        for item in primary + secondary {
+            let key = "\(CSVGenerator.normalizeReading(item.reading))\t\(item.surface.trimmingCharacters(in: .whitespacesAndNewlines))"
+            if seen.insert(key).inserted {
+                result.append(item)
+            }
+        }
+        return result
+    }
+
     private func buildRequest(provider: LLMProvider, model: String, text: String) throws -> URLRequest {
         let system = PromptTemplates.systemPrompt
         let user = PromptTemplates.userPrompt(for: text)
 
         switch provider {
+        case .auto, .rule, .apple:
+            throw ExtractorError.providerUnavailable("HTTP request is not used for \(provider.rawValue) provider.")
         case .ollama:
             let base = config.ollamaBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             guard let url = URL(string: "\(base)/api/chat") else {
@@ -192,6 +242,8 @@ public final class TermExtractor {
         }
 
         switch provider {
+        case .auto, .rule, .apple:
+            throw ExtractorError.providerUnavailable("HTTP request is not used for \(provider.rawValue) provider.")
         case .ollama:
             if let message = root["message"] as? [String: Any],
                let content = message["content"] as? String {
