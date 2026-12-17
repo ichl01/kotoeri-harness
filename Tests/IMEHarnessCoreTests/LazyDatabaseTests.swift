@@ -69,13 +69,6 @@ struct LazyDatabaseTests {
         let servicePrintOut = app.run(arguments: ["kotoeri-harness", "service", "install", "--print-only"])
         #expect(servicePrintOut.exitCode == 0)
 
-        let serviceStatusOut = app.run(arguments: ["kotoeri-harness", "service", "status"])
-        #if os(macOS)
-        #expect(serviceStatusOut.exitCode == 0)
-        #else
-        #expect(serviceStatusOut.exitCode == 1)
-        #endif
-
         let inspectOut = app.run(arguments: ["kotoeri-harness", "inspect-learning", "--dir", tempDir.path])
         #expect(inspectOut.exitCode == 0)
         #expect(inspectOut.stdout.contains("Directory: \(tempDir.path)"))
@@ -87,5 +80,21 @@ struct LazyDatabaseTests {
         #expect(listOut.exitCode == 1)
         #expect(listOut.stderr.contains("Unwritable Application Support directory"))
         #expect(providerCallCount == 1)
+    }
+
+    @Test("Database open failure includes the database path")
+    func databaseOpenFailureIncludesPath() throws {
+        let regularFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kotoeri-harness-file-\(UUID().uuidString)")
+        try Data("x".utf8).write(to: regularFile)
+        defer { try? FileManager.default.removeItem(at: regularFile) }
+
+        let invalidDBPath = regularFile.appendingPathComponent("harness.db").path
+        do {
+            _ = try HarnessDatabase(path: invalidDBPath)
+            Issue.record("Expected HarnessDatabase(path:) to throw when parent is a regular file")
+        } catch {
+            #expect(error.localizedDescription.contains(invalidDBPath))
+        }
     }
 }

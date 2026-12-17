@@ -729,7 +729,7 @@ public final class CLIApp {
           kotoeri-harness reconcile [--ttl-days 14] [--sync]
           kotoeri-harness daemon [--port 48123] [--interval 300] [--no-clipboard] [--retype] [--prewarm] [--wiki] [--once]
           kotoeri-harness inspect-learning [--dir <path>] [--recent <N>] [--json]
-          kotoeri-harness service <install|uninstall|status> [--port 48123] [--interval 300] [--retype] [--prewarm] [--wiki] [--print-only]
+          kotoeri-harness service <install|uninstall|status> [--binary <path>] [--port 48123] [--interval 300] [--no-clipboard] [--retype] [--prewarm] [--wiki] [--print-only]
           kotoeri-harness status
           kotoeri-harness doctor
           kotoeri-harness uninstall

@@ -76,19 +76,19 @@ Mac 標準の「ユーザ辞書（テキスト置換 / `TextReplacements.db`）�
 
 ## エントリの状態遷移
 
-抽出や登録された単語は SQLite マスター DB 上で以下の 5 状態を持ちます。`sync` の対象になるのは `trial`・`approved`・`synced` です。
+抽出や登録された単語は SQLite マスター DB 上で以下の 5 状態を持ちます。`sync` の対象になるのは `trial`・`approved`・`synced` ですが、`sync` 後に `synced` へ遷移するのは `approved` のみで、`trial` は辞書へ仮反映されたあとも `trial` のまま維持されます。
 
 ```mermaid
 stateDiagram-v2
     [*] --> pending: ingest（デフォルト）
-    [*] --> trial: ingest --auto-trial（低信頼）/ daemon / retype
-    [*] --> approved: add / ingest --auto-approve / ingest --auto-trial（高信頼 >= 0.90）
+    [*] --> trial: ingest --auto-trial / daemon（確信度 < 0.90）/ retype
+    [*] --> approved: add / ingest --auto-approve / ingest --auto-trial・daemon（確信度 >= 0.90）
 
     pending --> approved: approve
+    trial --> trial: sync（.dictionarydata へ仮反映・prewarm なし）
     trial --> approved: reconcile（学習 DB で変換確定を検出）
     trial --> rejected: reconcile（TTL 14日超過 / 同読み衝突）
     approved --> synced: sync（.dictionarydata へ反映 + prewarm）
-    trial --> synced: sync（.dictionarydata へ仮反映・prewarm なし）
 ```
 
 ---

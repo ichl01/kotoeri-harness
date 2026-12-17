@@ -32,14 +32,20 @@ public final class HarnessDatabase {
     public init(path: String) throws {
         if path != ":memory:" {
             let parent = URL(fileURLWithPath: path).deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            do {
+                try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            } catch {
+                throw HarnessDatabaseError.openFailed(
+                    "Cannot create database directory for '\(path)': \(error.localizedDescription)"
+                )
+            }
         }
         var handle: OpaquePointer?
         let rc = sqlite3_open_v2(path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
         guard rc == SQLITE_OK, let opened = handle else {
             let msg = handle.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "unknown error"
             if let handle { sqlite3_close(handle) }
-            throw HarnessDatabaseError.openFailed(msg)
+            throw HarnessDatabaseError.openFailed("'\(path)': \(msg)")
         }
         self.db = opened
         try execute("PRAGMA journal_mode = WAL;")
