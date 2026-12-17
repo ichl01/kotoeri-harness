@@ -15,7 +15,10 @@
 
 自前で単語の供給源を用意しなくてもすぐ試せる入口として、以下の収集機能も内蔵しています。
 
-- **手元のテキスト・クリップボードからの自動抽出**: 設定不要のルール抽出に加え、Wikipedia 補完（`--wiki`）や外部 LLM（Gemini / OpenAI / Anthropic / Ollama）による抽出に対応しています。
+- **手元のテキスト・クリップボードからの自動抽出**: 手元のテキストを流すと、以下の手法で自動的に読みを検出し、辞書登録できます。
+  - **ルール抽出（デフォルト・設定不要）**: ルビ付き表記（`漢字（よみ）`）やカタカナ複合語から、API キーなしで確実に読みを抽出します。
+  - **Wikipedia 補完（`--wiki`）**: ルールで読みが取れない漢字複合語や英字語について、日本語 Wikipedia から読みを補完してローカルにキャッシュします。
+  - **外部 LLM（Gemini / OpenAI / Anthropic / Ollama）**: API キーやローカル Ollama を設定すると、文脈から難読固有名詞や専門用語の読みを抽出します。
 - **打ち直し観測（`--retype`）**: 誤変換してすぐ消して打ち直した語をローマ字キー列から拾って候補化できます(オプトイン・要アクセシビリティ(macOS 27+ は Device Control and Data Access 権限))。
 - **ブラウザ拡張との連携**: [`kotoeri-harness-extension`](https://github.com/ichl01/kotoeri-harness-extension) を併用すると、Chrome / Arc / Safari で読んだ Web 記事や X・Threads・Discord Web の反応からも自動で語彙を流し込めます（本体単体ではブラウザ内のページは取得しません）。
 
