@@ -98,7 +98,7 @@ struct WikipediaReadingResolverTests {
             "雙峰祭でアンティグラビティを紹介する。"
         })
 
-        let out = app.run(arguments: ["ime-harness", "ingest", "-", "--provider", "rule", "--wiki", "--auto-trial"])
+        let out = app.run(arguments: ["kotoeri-harness", "ingest", "-", "--provider", "rule", "--wiki", "--auto-trial"])
         #expect(out.exitCode == 0)
 
         let entries = try db.listEntries()

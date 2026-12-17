@@ -133,9 +133,9 @@ public final class SpecialtyDictionarySyncer: DictionarySyncBackend, @unchecked 
         let dictDir = resolveDictionaryDirectory()
         try FileManager.default.createDirectory(atPath: dictDir, withIntermediateDirectories: true)
 
-        // Write temporary source CSV named `ime-harness.txt` so `.dictionarydata` takes the same base name.
+        // Write temporary source CSV named `kotoeri-harness.txt` so `.dictionarydata` takes the same base name.
         let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ime-harness-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("kotoeri-harness-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 

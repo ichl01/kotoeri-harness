@@ -15,7 +15,8 @@ public struct CLIOutput: Equatable, Sendable {
 public final class CLIApp {
     public static let version = "0.1.0"
 
-    private let database: HarnessDatabase
+    private let databaseProvider: () throws -> HarnessDatabase
+    private var cachedDatabase: HarnessDatabase?
     private let backend: DictionarySyncBackend
     private let prewarmer: DictionaryPrewarmer
     private let learningDBReader: LearningDBReader
@@ -23,7 +24,7 @@ public final class CLIApp {
     private let transport: HTTPTransport
     private let stdinProvider: () -> String
 
-    public init(
+    public convenience init(
         database: HarnessDatabase,
         backend: DictionarySyncBackend,
         prewarmer: DictionaryPrewarmer = MecabraPrewarmer(),
@@ -35,13 +36,45 @@ public final class CLIApp {
             return String(data: data, encoding: .utf8) ?? ""
         }
     ) {
-        self.database = database
+        self.init(
+            databaseProvider: { database },
+            backend: backend,
+            prewarmer: prewarmer,
+            learningDBReader: learningDBReader,
+            config: config,
+            transport: transport,
+            stdinProvider: stdinProvider
+        )
+    }
+
+    public init(
+        databaseProvider: @escaping () throws -> HarnessDatabase,
+        backend: DictionarySyncBackend,
+        prewarmer: DictionaryPrewarmer = MecabraPrewarmer(),
+        learningDBReader: LearningDBReader = SQLiteLearningDBReader(),
+        config: HarnessConfig,
+        transport: HTTPTransport = URLSessionHTTPTransport(),
+        stdinProvider: @escaping () -> String = {
+            let data = FileHandle.standardInput.readDataToEndOfFile()
+            return String(data: data, encoding: .utf8) ?? ""
+        }
+    ) {
+        self.databaseProvider = databaseProvider
         self.backend = backend
         self.prewarmer = prewarmer
         self.learningDBReader = learningDBReader
         self.config = config
         self.transport = transport
         self.stdinProvider = stdinProvider
+    }
+
+    private func requireDatabase() throws -> HarnessDatabase {
+        if let cachedDatabase {
+            return cachedDatabase
+        }
+        let db = try databaseProvider()
+        cachedDatabase = db
+        return db
     }
 
     public func run(arguments: [String]) -> CLIOutput {
@@ -125,6 +158,7 @@ public final class CLIApp {
             )
         }
 
+        let database = try requireDatabase()
         let reading = try CSVGenerator.validateReading(positional[0])
         let surface = try CSVGenerator.validateSurface(positional[1])
         let entry = try database.upsertEntry(
@@ -172,6 +206,7 @@ public final class CLIApp {
             i += 1
         }
 
+        let database = try requireDatabase()
         let entries = try database.listEntries(status: statusFilter, route: .specialty)
         if asJSON {
             let encoder = JSONEncoder()
@@ -195,6 +230,7 @@ public final class CLIApp {
         guard let target = args.first else {
             return CLIOutput(exitCode: 1, stderr: "Usage: kotoeri-harness approve <id|--all>\n")
         }
+        let database = try requireDatabase()
         if target == "--all" {
             let count = try database.approveAllPending()
             return CLIOutput(exitCode: 0, stdout: "Approved \(count) pending entries.\n")
@@ -222,6 +258,7 @@ public final class CLIApp {
             return CLIOutput(exitCode: 1, stderr: "Usage: kotoeri-harness remove <id> [--sync]\n")
         }
 
+        let database = try requireDatabase()
         try database.removeEntry(id: id)
         var lines = ["Removed entry \(id)."]
         if shouldSync {
@@ -279,6 +316,7 @@ public final class CLIApp {
             sourceDetail = target
         }
 
+        let database = try requireDatabase()
         let eventResult = try database.recordEventIfNew(sourceKind: .file, rawText: rawText, processed: false)
         if !eventResult.inserted {
             return CLIOutput(exitCode: 0, stdout: "Skipped duplicate input (already ingested).\n")
@@ -362,6 +400,7 @@ public final class CLIApp {
             }
         }
 
+        let database = try requireDatabase()
         let orchestrator = SyncOrchestrator(database: database, backend: backend, prewarmer: prewarmer)
         let result = try orchestrator.syncSpecialty(
             dryRun: dryRun,
@@ -401,6 +440,7 @@ public final class CLIApp {
             i += 1
         }
 
+        let database = try requireDatabase()
         let reconciler = LearningDBReconciler(reader: learningDBReader)
         let res = try reconciler.reconcile(database: database, ttlDays: ttlDays)
         var lines = [
@@ -455,6 +495,7 @@ public final class CLIApp {
             i += 1
         }
 
+        let database = try requireDatabase()
         if once {
             let processor = DaemonBatchProcessor(
                 database: database,
@@ -552,6 +593,7 @@ public final class CLIApp {
     }
 
     private func handleStatus() throws -> CLIOutput {
+        let database = try requireDatabase()
         let counts = try database.countsByStatus()
         let latestSync = try database.latestSyncHistory()
         var lines = [

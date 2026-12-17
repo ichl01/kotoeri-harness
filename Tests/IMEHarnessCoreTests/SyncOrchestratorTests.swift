@@ -25,7 +25,7 @@ private final class MockSyncBackend: DictionarySyncBackend, @unchecked Sendable 
             dryRun: dryRun,
             replacedExisting: true,
             restartedIME: !dryRun && restartIME,
-            outputPath: dryRun ? nil : "/tmp/mock/ime-harness.dictionarydata",
+            outputPath: dryRun ? nil : "/tmp/mock/kotoeri-harness.dictionarydata",
             csvPreview: dryRun ? generated.csv : nil,
             message: dryRun
                 ? "Dry run: \(generated.includedCount) entries ready."
@@ -108,41 +108,41 @@ struct SyncOrchestratorTests {
             backend: backend,
             config: config,
             transport: StubHTTPTransport(body: ollamaBody),
-            stdinProvider: { "Antigravity で ime-harness を開発する。" }
+            stdinProvider: { "Antigravity で kotoeri-harness を開発する。" }
         )
 
-        let addOut = app.run(arguments: ["ime-harness", "add", "てすいち", "テスト単語壱", "--no-sync"])
+        let addOut = app.run(arguments: ["kotoeri-harness", "add", "てすいち", "テスト単語壱", "--no-sync"])
         #expect(addOut.exitCode == 0)
         #expect(backend.syncCallCount == 0)
 
-        let ingestOut = app.run(arguments: ["ime-harness", "ingest", "-"])
+        let ingestOut = app.run(arguments: ["kotoeri-harness", "ingest", "-"])
         #expect(ingestOut.exitCode == 0)
         #expect(ingestOut.stdout.contains("Ingested 1 candidates"))
 
-        let approveOut = app.run(arguments: ["ime-harness", "approve", "--all"])
+        let approveOut = app.run(arguments: ["kotoeri-harness", "approve", "--all"])
         #expect(approveOut.exitCode == 0)
         #expect(approveOut.stdout.contains("Approved 1 pending entries"))
 
-        let dryRunOut = app.run(arguments: ["ime-harness", "sync", "--dry-run"])
+        let dryRunOut = app.run(arguments: ["kotoeri-harness", "sync", "--dry-run"])
         #expect(dryRunOut.exitCode == 0)
         #expect(dryRunOut.stdout.contains("てすいち,テスト単語壱,普通名詞"))
         #expect(dryRunOut.stdout.contains("あんてぃぐらびてぃ,Antigravity,普通名詞"))
 
-        let syncOut = app.run(arguments: ["ime-harness", "sync"])
+        let syncOut = app.run(arguments: ["kotoeri-harness", "sync"])
         #expect(syncOut.exitCode == 0)
         #expect(backend.syncedEntries.count == 2)
 
         let syncedList = try db.listEntries(status: .synced)
         #expect(syncedList.count == 2)
 
-        let statusOut = app.run(arguments: ["ime-harness", "status"])
+        let statusOut = app.run(arguments: ["kotoeri-harness", "status"])
         #expect(statusOut.exitCode == 0)
         #expect(statusOut.stdout.contains("synced=2"))
 
-        let doctorOut = app.run(arguments: ["ime-harness", "doctor"])
+        let doctorOut = app.run(arguments: ["kotoeri-harness", "doctor"])
         #expect(doctorOut.exitCode == 0)
 
-        let uninstallOut = app.run(arguments: ["ime-harness", "uninstall"])
+        let uninstallOut = app.run(arguments: ["kotoeri-harness", "uninstall"])
         #expect(uninstallOut.exitCode == 0)
         #expect(backend.uninstallCallCount == 1)
     }
@@ -195,7 +195,7 @@ struct SyncOrchestratorTests {
         let app = CLIApp(database: db, backend: backend, prewarmer: prewarmer, config: config)
 
         _ = try db.upsertEntry(reading: "めかぶら", surface: "Mecabra", status: .approved)
-        let out = app.run(arguments: ["ime-harness", "sync", "--prewarm"])
+        let out = app.run(arguments: ["kotoeri-harness", "sync", "--prewarm"])
         #expect(out.exitCode == 0)
         #expect(out.stdout.contains("Prewarm failed (skipped)"))
 
@@ -217,7 +217,7 @@ struct SyncOrchestratorTests {
         )
         let app = CLIApp(database: db, backend: backend, config: config)
 
-        let out = app.run(arguments: ["ime-harness", "doctor"])
+        let out = app.run(arguments: ["kotoeri-harness", "doctor"])
         #expect(out.exitCode == 0)
         #expect(out.stdout.contains("[WARN] autocorrection:"))
     }

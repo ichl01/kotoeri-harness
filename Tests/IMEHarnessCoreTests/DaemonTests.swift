@@ -153,7 +153,7 @@ struct DaemonTests {
             learningDBReader: DaemonMockLearningReader(entries: []),
             config: config
         )
-        let out = app.run(arguments: ["ime-harness", "daemon", "--once"])
+        let out = app.run(arguments: ["kotoeri-harness", "daemon", "--once"])
         #expect(out.exitCode == 0)
         #expect(out.stdout.contains("events=1, added=1"))
         #expect(out.stdout.contains("synced=true"))

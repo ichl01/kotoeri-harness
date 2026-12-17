@@ -97,7 +97,7 @@ struct LearningDBReconcilerTests {
     @Test("SQLiteLearningDBReader decodes UTF-16LE BLOBs read-only")
     func sqliteLearningDBReaderDecodesUTF16LE() throws {
         let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ime-harness-reconcile-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("kotoeri-harness-reconcile-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
@@ -153,7 +153,7 @@ struct LearningDBReconcilerTests {
             config: config
         )
 
-        let out = app.run(arguments: ["ime-harness", "reconcile", "--sync"])
+        let out = app.run(arguments: ["kotoeri-harness", "reconcile", "--sync"])
         #expect(out.exitCode == 0)
         #expect(out.stdout.contains("promoted=1"))
         #expect(out.stdout.contains("rejected_expired=1"))

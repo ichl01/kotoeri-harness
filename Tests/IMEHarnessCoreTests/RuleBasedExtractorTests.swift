@@ -84,7 +84,7 @@ struct RuleBasedExtractorTests {
             stdinProvider: { "筑波大学（つくばだいがく）でアンティグラビティを使う" }
         )
 
-        let out = app.run(arguments: ["ime-harness", "ingest", "-", "--provider", "rule"])
+        let out = app.run(arguments: ["kotoeri-harness", "ingest", "-", "--provider", "rule"])
         #expect(out.exitCode == 0)
         #expect(transport.callCount == 0)
         #expect(out.stdout.contains("Ingested 2 candidates"))

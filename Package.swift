@@ -1,4 +1,4 @@
-// swift-tools-version: 5.10
+// swift-tools-version: 6.0
 import PackageDescription
 
 var coreDependencies: [Target.Dependency] = []
@@ -27,7 +27,7 @@ targets.append(contentsOf: [
     .executableTarget(
         name: "kotoeri-harness",
         dependencies: ["IMEHarnessCore"],
-        path: "Sources/ime-harness"
+        path: "Sources/kotoeri-harness"
     ),
     .testTarget(
         name: "IMEHarnessCoreTests",
@@ -45,5 +45,6 @@ let package = Package(
         .library(name: "IMEHarnessCore", targets: ["IMEHarnessCore"]),
         .executable(name: "kotoeri-harness", targets: ["kotoeri-harness"])
     ],
-    targets: targets
+    targets: targets,
+    swiftLanguageModes: [.v5]
 )

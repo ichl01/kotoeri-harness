@@ -22,6 +22,37 @@
 - **打ち直し観測（`--retype`）**: 誤変換してすぐ消して打ち直した語をローマ字キー列から拾って候補化できます(オプトイン・要アクセシビリティ(macOS 27+ は Device Control and Data Access 権限))。
 - **ブラウザ拡張との連携**: [`kotoeri-harness-extension`](https://github.com/ichl01/kotoeri-harness-extension) を併用すると、Chrome / Arc / Safari で読んだ Web 記事や X・Threads・Discord Web の反応からも自動で語彙を流し込めます（本体単体ではブラウザ内のページは取得しません）。
 
+### なぜ「ユーザ辞書（テキスト置換）」ではなく追加辞書を使うのか
+
+Mac 標準の「ユーザ辞書（テキスト置換 / `TextReplacements.db`）」ではなく、日本語 IM の**追加辞書（`.dictionarydata`）** を使っているのには以下の理由があります。
+
+- **iCloud 同期や既存のテキスト置換を汚さない**: 手動で管理している定型文やスニペットと混ざらず、別の Mac / iPhone へ勝手に同期されません。
+- **1 ファイルで一括撤去できる**: `kotoeri-harness.dictionarydata` 1 つだけを管理しているため、`uninstall` 1 回で綺麗に元へ戻せます。
+- **`trial` 仮登録ができる**: 追加辞書なら Pre-warming をスキップして変換候補の下位に仮置きできるため、実際に使った語だけを学習 DB から観測して昇格させる運用が可能です。
+
+---
+
+## 推奨の常用構成（用途別）
+
+ビルド・配置（下記参照）が済んだら、目的に合わせて次のいずれかの形で常駐させると扱いやすいです。
+
+- **AI エージェント・自前スクリプトから単語を流すだけ**
+  - 都度 `kotoeri-harness add <読み> <表記>` を叩くか、ローカル HTTP 受け口（`POST /ingest`）だけを開けておきます。
+  ```bash
+  kotoeri-harness service install --binary /opt/homebrew/bin/kotoeri-harness --no-clipboard --prewarm
+  ```
+- **手元のコピペ・メモから自動で育てる（標準常用）**
+  - クリップボード監視＋Wikipedia 補完＋Pre-warming をまとめて有効にします。
+  ```bash
+  kotoeri-harness service install --binary /opt/homebrew/bin/kotoeri-harness --wiki --prewarm
+  ```
+- **打ち直し観測・ブラウザ拡張までフル活用**
+  - 上記に `--retype` を足し、[`kotoeri-harness-extension`](https://github.com/ichl01/kotoeri-harness-extension) を併用します。
+  ```bash
+  kotoeri-harness service install --binary /opt/homebrew/bin/kotoeri-harness --wiki --prewarm --retype
+  ```
+  - `--retype` を使う場合は `System Settings → Privacy & Security` で `kotoeri-harness`（手動実行時はターミナルアプリ）の許可が必要です（macOS 26 以前は **アクセシビリティ（Accessibility）**、macOS 27 以降は **Device Control and Data Access**）。
+
 ---
 
 ## 技術的な特徴
@@ -43,12 +74,34 @@
 
 ---
 
+## エントリの状態遷移
+
+抽出や登録された単語は SQLite マスター DB 上で以下の 5 状態を持ちます。`sync` の対象になるのは `trial`・`approved`・`synced` です。
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: ingest（デフォルト）
+    [*] --> trial: ingest --auto-trial（低信頼）/ daemon / retype
+    [*] --> approved: add / ingest --auto-approve / ingest --auto-trial（高信頼 >= 0.90）
+
+    pending --> approved: approve
+    trial --> approved: reconcile（学習 DB で変換確定を検出）
+    trial --> rejected: reconcile（TTL 14日超過 / 同読み衝突）
+    approved --> synced: sync（.dictionarydata へ反映 + prewarm）
+    trial --> synced: sync（.dictionarydata へ仮反映・prewarm なし）
+```
+
+---
+
 ## 動作要件
 
 - **実行環境**: macOS 13 (Ventura) 以降（日本語ローマ字入力 `JapaneseIM-RomajiTyping`）
-- **ビルド環境**: Swift 5.10 以降（Xcode または Xcode Command Line Tools）
+  - 動作確認済み環境: **macOS 27.2.1（Apple Silicon）**
+  - `--provider apple`（`FoundationModels` 抽出）を利用する場合は **macOS 26 以降** が必要です
+- **非公開 API への依存**: 追加辞書の生成に `Preferences.prefPane` 内部クラス（`JIMPrivateSpecialtyDictionaryManager`）、事前学習に `/usr/lib/libmecabra.dylib` を動的ロードして利用しています。OS アップデートで仕様が変わった場合は `kotoeri-harness doctor` で確認してください
+- **ビルド環境**: Swift 6.0 以降（Xcode または Xcode Command Line Tools）
 - **Linux 上での開発・単体テスト**:
-  - Swift 5.10+ および `libsqlite3-dev`（コアロジック・SQLite・抽出・デーモンバッチの `swift test` が実行可能）
+  - Swift 6.0+ および `libsqlite3-dev`（コアロジック・SQLite・抽出・デーモンバッチの `swift test` が実行可能）
 
 ---
 
@@ -83,6 +136,12 @@ macOS の日本語入力設定バンドル（`Preferences.prefPane`）、辞書�
 ```bash
 kotoeri-harness doctor
 ```
+
+> **Note (`autocorrection` の `[WARN]` について):** `JIMPrefAutocorrectionKey` が ON（または未設定で macOS デフォルト ON）の場合、ライブ変換時の自動修正が働いて独自語や短い読みの入力途中で別の一般語へ書き換えられることがあります。気になる場合は「システム設定 → キーボード → 日本語（ローマ字入力）」の「タイプミスを自動修正」を OFF にするか、以下で無効化できます。
+> ```bash
+> defaults write com.apple.inputmethod.Kotoeri JIMPrefAutocorrectionKey -bool false
+> killall -9 JapaneseIM-RomajiTyping
+> ```
 
 ### 2. 手動で単語を追加して即時反映
 
@@ -181,7 +240,7 @@ kotoeri-harness uninstall
 
 ### 環境変数
 
-環境変数は設定ファイルより優先されます。
+環境変数は設定ファイルより優先されます。旧名 `IME_HARNESS_*` も後方互換として読み取られます（`KOTOERI_HARNESS_*` が優先）。
 
 | 環境変数 | 説明 | デフォルト |
 | :--- | :--- | :--- |
